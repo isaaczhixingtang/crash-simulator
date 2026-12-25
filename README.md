@@ -33,7 +33,8 @@ The production build is written to `dist/`.
 After building, run:
 
 ```sh
-npm run preview
+npm start
 ```
 
 Open the URL printed by Vite, usually `http://localhost:4173`.
+`npm run preview` runs the same local preview server.
