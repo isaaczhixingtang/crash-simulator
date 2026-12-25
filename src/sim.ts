@@ -1,4 +1,4 @@
-import { airflow, buckle } from "./wreckage";
+import { airflow, buckle, tear } from "./wreckage";
 import { plume } from "./effects";
 import * as T from "three";
 import { model, V, type Plane } from "./fleet";
@@ -343,6 +343,8 @@ export class Sim {
         q.mesh.material.color.setScalar(0.91);
         this.poseMember(leader, q);
       } else {
+        buckle(q, damage);
+        const origins = tear(q, damage, () => this.rand());
         this.fragments.scatter(
           q.mesh,
           this.vel,
@@ -351,8 +353,8 @@ export class Sim {
           this.p.r,
           () => this.rand(),
           0.16,
+          origins,
         );
-        buckle(q, damage);
         q.spin.multiplyScalar(0.38);
         if (closing > 0) {
           // Plastic deformation and ground friction absorb forward momentum.

@@ -1,0 +1,31 @@
+
+> crash-simulator@0.0.0 test
+> tsx --test scripts/physics.test.ts
+
+✔ 22 unique aircraft launch level with correct engine and gear counts, then climb (1014.218125ms)
+✔ stall, flaps, yaw, roll, mouse steering, throttle and brakes (39.481834ms)
+✔ gear absorbs gentle touchdown and allows rotation (48.708917ms)
+✔ glance bends one wing and leaks fuel, stronger strike severs the joint and rolls aircraft (147.782834ms)
+✔ high energy dive fragments hull, ignites fuel and reproduces trajectories after reset (506.122333ms)
+✔ city breaks into rubble, reset restores buildings (253.925708ms)
+✔ forest valley terrain and water impact without ignition (634.299875ms)
+✔ ramp launches gear and sandbox barriers break (151.892416ms)
+✔ touchdown loads distinguish safe landing, nose gear collapse and full breakup (197.222667ms)
+✔ speed, force and contact direction affect debris trajectories (180.132291ms)
+✔ five emergency inputs are deterministic and reset across engine layouts (1137.587917ms)
+✔ fleet breakup stays within the instance budget and settles (1611.986792ms)
+✔ fires burn through their target and leave the other systems intact (101.269917ms)
+✔ a severed wing keeps creased skin and sheds chips until a hard second impact (87.79875ms)
+✔ broadside pressure brakes a wing and can tear it apart while edge-on flight preserves it (185.629791ms)
+✔ a moderate fuselage strike leaves recognizable wreckage while a fast normal impact pulverizes it (71.419542ms)
+✔ a hard runway crash leaves a mix of fractured sections and scattered debris (216.900875ms)
+✔ a nose-first dive leaves connected wing and tail assemblies through rollout and replay (386.557875ms)
+✔ surviving skin loses area at the origins of its departing chips and resets (57.920125ms)
+ℹ tests 19
+ℹ suites 0
+ℹ pass 19
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7502.54

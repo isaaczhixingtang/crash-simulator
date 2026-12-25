@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { model } from "./fleet";
+import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js";
 
 type Part = ReturnType<typeof model>[number];
 const surface = (q: Part) => ["wing", "stabilizer", "fin"].includes(q.kind);
@@ -96,7 +97,6 @@ export function buckle(q: Part, damage: number) {
   g.setAttribute("normal", new T.Float32BufferAttribute(normals, 3));
   g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
   g.setAttribute("surfaceFinish", new T.Float32BufferAttribute(finishes, 2));
-  q.intact.dispose();
   q.mesh.geometry = g;
   q.mesh.material.color.setScalar(0.83 - 0.28 * damage);
 }
@@ -123,4 +123,126 @@ export function airflow(q: Part, dt: number) {
   q.vel.copy(local.applyQuaternion(rot));
   q.spin.multiplyScalar(1 / (1 + dt * speed * (plate ? 0.012 : 0.006)));
   q.cohesion -= dt * Math.max(0, load / (plate ? 9000 : 19000) - 0.65);
+}
+
+// Cut small polygonal patches out of the buckled skin. Each returned patch
+// supplies the position, surface normal and paint for a departing chip.
+export function tear(q: Part, damage: number, rand: () => number) {
+  const geometry = q.mesh.geometry;
+  const sampler = new MeshSurfaceSampler(q.mesh).build();
+  Object.assign(sampler, { randomFunction: rand });
+  const holes: {
+    pos: T.Vector3;
+    normal: T.Vector3;
+    color: T.Color;
+    radius: number;
+    planes: T.Plane[];
+  }[] = [];
+  const scale = Math.max(
+    0.12,
+    Math.min(q.radius * 0.28, Math.max(q.size.x, q.size.y, q.size.z) * 0.055),
+  );
+  for (let i = 0; i < 4 + Math.floor(damage * 4); i++) {
+    const pos = new T.Vector3(),
+      normal = new T.Vector3(),
+      color = new T.Color();
+    sampler.sample(pos, normal, color);
+    normal.normalize();
+    const u = new T.Vector3()
+      .crossVectors(
+        normal,
+        Math.abs(normal.y) < 0.9
+          ? new T.Vector3(0, 1, 0)
+          : new T.Vector3(1, 0, 0),
+      )
+      .normalize();
+    const v = new T.Vector3().crossVectors(normal, u).normalize();
+    const radius = scale * (0.7 + rand() * 0.7);
+    const planes: T.Plane[] = [];
+    for (let j = 0; j < 6; j++) {
+      const a = (j * Math.PI) / 3;
+      const direction = u
+        .clone()
+        .multiplyScalar(Math.cos(a))
+        .addScaledVector(v, Math.sin(a));
+      planes.push(new T.Plane(direction, radius - direction.dot(pos)));
+    }
+    // Cut through both skins of thin plates, but keep hull damage local.
+    const depth = surface(q) ? q.size.length() : radius * 0.24;
+    planes.push(new T.Plane(normal, depth - normal.dot(pos)));
+    planes.push(new T.Plane(normal.clone().negate(), depth + normal.dot(pos)));
+    holes.push({ pos, normal, color, radius, planes });
+  }
+  type Vertex = { p: T.Vector3; n: T.Vector3; c: T.Vector3; f: T.Vector2 };
+  const attrs = geometry.attributes;
+  const read = (i: number): Vertex => ({
+    p: new T.Vector3().fromBufferAttribute(attrs.position, i),
+    n: new T.Vector3().fromBufferAttribute(attrs.normal, i),
+    c: new T.Vector3().fromBufferAttribute(attrs.color, i),
+    f: new T.Vector2(attrs.surfaceFinish.getX(i), attrs.surfaceFinish.getY(i)),
+  });
+  const split = (poly: Vertex[], plane: T.Plane, inside: boolean) => {
+    const out: Vertex[] = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i],
+        b = poly[(i + 1) % poly.length];
+      const da = plane.distanceToPoint(a.p) * (inside ? 1 : -1),
+        db = plane.distanceToPoint(b.p) * (inside ? 1 : -1);
+      if (da >= 0) out.push(a);
+      if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
+        const t = da / (da - db);
+        out.push({
+          p: a.p.clone().lerp(b.p, t),
+          n: a.n.clone().lerp(b.n, t).normalize(),
+          c: a.c.clone().lerp(b.c, t),
+          f: a.f.clone().lerp(b.f, t),
+        });
+      }
+    }
+    return out;
+  };
+  const positions: number[] = [],
+    normals: number[] = [],
+    colors: number[] = [],
+    finishes: number[] = [];
+  const emit = (poly: Vertex[]) => {
+    for (let i = 2; i < poly.length; i++)
+      for (const x of [poly[0], poly[i - 1], poly[i]]) {
+        positions.push(...x.p.toArray());
+        normals.push(...x.n.toArray());
+        colors.push(...x.c.toArray());
+        finishes.push(...x.f.toArray());
+      }
+  };
+  const index = geometry.index;
+  for (let i = 0; i < (index?.count ?? attrs.position.count); i += 3) {
+    let remaining: Vertex[][] = [
+      [0, 1, 2].map((j) => read(index ? index.getX(i + j) : i + j)),
+    ];
+    for (const hole of holes) {
+      const next: Vertex[][] = [];
+      for (const polygon of remaining) {
+        let inside = polygon;
+        for (const plane of hole.planes) {
+          if (inside.length < 3) break;
+          const outside = split(inside, plane, false);
+          if (outside.length >= 3) next.push(outside);
+          inside = split(inside, plane, true);
+        }
+      }
+      remaining = next;
+    }
+    remaining.forEach(emit);
+  }
+  const result = new T.BufferGeometry();
+  result.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+  result.setAttribute("normal", new T.Float32BufferAttribute(normals, 3));
+  result.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  result.setAttribute(
+    "surfaceFinish",
+    new T.Float32BufferAttribute(finishes, 2),
+  );
+  geometry.dispose();
+  q.mesh.geometry = result;
+  return holes;
 }
