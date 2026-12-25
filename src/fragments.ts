@@ -38,11 +38,12 @@ export class Fragments {
     power: number,
     radius: number,
     rand: () => number,
+    fraction = 1,
   ) {
     const energy = Math.min(1, (power + velocity.length() * 0.14) / 115);
     const count = Math.min(
       limit - this.pieces.length,
-      Math.round(18 + energy * 68),
+      Math.round((18 + energy * 68) * fraction),
     );
     if (!count) return;
     // Sample painted surfaces by area so fine details don't dominate the debris.

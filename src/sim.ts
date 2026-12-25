@@ -1,3 +1,4 @@
+import { airflow, buckle } from "./wreckage";
 import { plume } from "./effects";
 import * as T from "three";
 import { model, V, type Plane } from "./fleet";
@@ -156,6 +157,11 @@ export class Sim {
       if (o.mesh) o.mesh.visible = true;
     }
     for (const q of this.parts) {
+      if (q.mesh.geometry !== q.intact) {
+        q.mesh.geometry.dispose();
+        q.mesh.geometry = q.intact;
+      }
+      q.cohesion = 0;
       q.loose = false;
       q.heat = 0;
       q.hp = 1;
@@ -253,8 +259,9 @@ export class Sim {
       this.rand(),
     );
     q.mesh.visible = false;
+    q.cohesion = 0;
   }
-  detach(q: Part, power: number, normal = up) {
+  detach(q: Part, power: number, normal = up, burnedThrough = false) {
     if (q.loose) return;
     q.loose = true;
     q.hp = 0;
@@ -272,7 +279,33 @@ export class Sim {
       .set(this.rand() - 0.5, this.rand() - 0.5, this.rand() - 0.5)
       .multiplyScalar(Math.min(9, power * 0.14));
     if (q.kind === "core") this.crashStart = this.fragments.pieces.length;
-    this.shatter(q, power, normal, this.vel);
+    // A failed joint can release a section before its skin tears apart.
+    // Preserve the normal impact speed even when damage travelled through several joints.
+    const closing = Math.max(0, -this.vel.dot(normal));
+    const stress = Math.max(power, closing) + this.vel.length() * 0.045;
+    const strength = q.kind === "core" ? 76 : q.kind === "wing" ? 56 : 65;
+    if (
+      !burnedThrough &&
+      q.mesh.visible &&
+      q.kind !== "gear" &&
+      stress < strength
+    ) {
+      const damage = stress / strength;
+      q.cohesion = 1 - 0.7 * damage;
+      this.fragments.scatter(
+        q.mesh,
+        this.vel,
+        normal,
+        power,
+        this.p.r,
+        () => this.rand(),
+        0.16,
+      );
+      buckle(q, damage);
+      q.spin.multiplyScalar(0.48);
+      if (closing > 0)
+        q.vel.addScaledVector(normal, -1.15 * Math.min(0, q.vel.dot(normal)));
+    } else this.shatter(q, power, normal, this.vel);
     for (const child of this.parts)
       if (this.parts[child.parent] === q)
         this.detach(child, power * 0.9, normal);
@@ -460,18 +493,36 @@ export class Sim {
       const h = height(this.map, x.x, x.z),
         water = this.map === 3 && h === 0;
       if (q.loose) {
+        if (m.visible) {
+          airflow(q, dt);
+          if (q.cohesion <= 0) this.shatter(q, q.vel.length(), new V(), q.vel);
+        }
         q.vel.y -= dt * 9.81;
         x.addScaledVector(q.vel, dt);
         m.rotateX(q.spin.x * dt);
         m.rotateY(q.spin.y * dt);
         m.rotateZ(q.spin.z * dt);
-        if (x.y < h + q.radius) {
+        // Project the tumbling section's bounding box onto the ground normal.
+        let clearance = q.radius;
+        if (m.visible) {
+          const localUp = up
+            .clone()
+            .applyQuaternion(m.quaternion.clone().invert());
+          clearance =
+            (Math.abs(localUp.x) * q.size.x +
+              Math.abs(localUp.y) * q.size.y +
+              Math.abs(localUp.z) * q.size.z) /
+            2;
+        }
+        if (x.y < h + clearance) {
+          if (m.visible && -q.vel.y > (water ? 45 : 32) * q.cohesion)
+            this.shatter(q, -q.vel.y, up, q.vel);
           if (water) {
             q.heat = 0;
             q.vel.multiplyScalar(0.94);
             if (x.y < -2 * p.r) m.visible = false;
           } else {
-            x.y = h + q.radius;
+            x.y = h + clearance;
             q.vel.y = Math.abs(q.vel.y) * 0.28;
             q.vel.multiplyScalar(0.983);
             q.spin.multiplyScalar(0.954);
@@ -542,7 +593,8 @@ export class Sim {
           }
           if (q.loose) {
             q.vel.multiplyScalar(0.6);
-            q.vel.setComponent(axis, q.vel.getComponent(axis) * -0.55);
+            if (!q.mesh.visible)
+              q.vel.setComponent(axis, q.vel.getComponent(axis) * -0.55);
             break;
           } else this.vel.multiplyScalar(0.94);
         }
@@ -551,7 +603,7 @@ export class Sim {
       if (q.heat && this.fuel > 0) {
         if (!q.loose && q.heat === 2) {
           q.hp -= dt * (q.kind === "engine" ? 0.12 : 0.075);
-          if (q.hp <= 0) this.detach(q, 36);
+          if (q.hp <= 0) this.detach(q, 36, new V(), true);
         }
         this.fuel -= dt * 0.004 * q.heat;
         if (this.rand() < 0.34)

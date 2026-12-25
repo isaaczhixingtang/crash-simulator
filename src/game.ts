@@ -272,10 +272,14 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       const pieces = sim.fragments.pieces;
       for (let i = sim.crashStart; i < pieces.length; i++)
         center.add(pieces[i].pos);
-      target.lerp(
-        center.divideScalar(Math.max(1, pieces.length - sim.crashStart)),
-        crash,
-      );
+      // Give recognizable sections more camera weight than individual chips.
+      let weight = pieces.length - sim.crashStart;
+      for (const q of sim.parts) {
+        if (!q.loose || !q.mesh.visible) continue;
+        center.addScaledVector(q.mesh.position, 36);
+        weight += 36;
+      }
+      if (weight) target.lerp(center.divideScalar(weight), crash);
       target.y = Math.max(1, target.y);
     }
     camera.position
