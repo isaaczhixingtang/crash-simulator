@@ -447,3 +447,70 @@ strong {
 .fleet button {
   height: clamp(62px, 8vh, 82px);
 }
+.emergency {
+  color: #ff9867;
+  background: #ea571a18;
+  border-color: #ea571a90;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.scenarios {
+  width: min(480px, 94vw);
+}
+.scenarios p {
+  color: #abbcd0;
+  font-size: 13px;
+  margin: 8px 0 22px;
+}
+.scenarios > button {
+  width: 100%;
+  height: auto;
+  text-align: left;
+  justify-content: flex-start;
+  padding: 14px;
+  gap: 15px;
+  margin-top: 8px;
+}
+.scenarios > button svg:first-child {
+  color: var(--orange);
+}
+.scenarios > button svg {
+  flex: none;
+}
+.scenarios span {
+  flex: 1;
+}
+.scenarios small {
+  display: block;
+  color: #b2c2d4;
+  font-size: 12px;
+  margin-top: 4px;
+  font-weight: 400;
+}
+.scenarios > button:hover:enabled {
+  border-color: var(--orange);
+  background: #ea571a12;
+}
+@media (max-width: 1160px) {
+  .play .tag {
+    display: none;
+  }
+}
+@media (max-width: 830px) {
+  .play header button {
+    font-size: 0;
+    gap: 0;
+  }
+}
+@media (max-width: 480px) {
+  .play header button:has(svg) {
+    padding: 0 6px;
+  }
+}
+.status {
+  max-width: 94vw;
+  white-space: normal;
+  text-align: center;
+}

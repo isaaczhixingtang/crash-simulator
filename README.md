@@ -22,12 +22,15 @@ For a first crash, start the 737 at the airport. Hold ↑ for about a second to 
 | P | Replay the last six recorded seconds, initially at quarter speed |
 | R / Esc | Restart / return to the selector |
 
-The Controls panel pauses flight. Sound starts muted. Replay uses the original inputs at 90 simulation steps per second and stops recording three seconds after the first component separates. Restart clears the recording.
+Open **Emergencies** in flight to pause and choose a wing break, engine failure, engine fire, cabin fire or cargo explosion. Each option can be used once per flight if its target is still attached. Engine failure removes one engine’s thrust. Fire also consumes fuel and progressively damages the burning section. A cargo blast removes the aft fuselage and tail controls. Press Esc to dismiss the menu without triggering anything.
+
+The Controls panel pauses flight. Sound starts muted. Replay uses the original inputs at 90 simulation steps per second and stops recording three seconds after the central fuselage breaks up. Emergency inputs are recorded with flight controls. Restart clears the recording, damage and debris.
 
 ## Implementation and limits
 
 - `src/fleet.ts` builds original parametric models with sectional fuselages, wing panels, tail surfaces, engines and gear. Append a definition to the fleet table and configure any special geometry in `model`. Existing row indices select airframe details. Run `node scripts/thumbs.mjs` against the dev server to update previews.
-- `src/sim.ts` models thrust, drag, lift, stall, bank and surface contact. Each section has a damage threshold and parent connection. Impacts can travel up the structure. A failed parent releases its children. Debris inherits velocity and spin and can strike other pieces, terrain and obstacles. Fuel damage can cause leaks, fire and an explosive flash.
+- `src/sim.ts` models thrust, drag, lift, stall, bank and surface contact. Each section has a damage threshold and parent connection. Impacts can travel up the structure. A failed parent releases its children. Fuel damage can cause leaks, fire and an explosive flash.
+- `src/fragments.ts` samples the painted surfaces of failed parts and scatters up to 1,800 instanced pieces. Fragments inherit aircraft velocity and respond to the impact normal, gravity, drag, terrain and water. Individual shards skip collisions with one another and buildings to bound simulation cost.
 - `src/world.ts` builds the airport, city, mountain valley, islands and test range. Scenery is finite. City buildings break as whole units and emit rubble. Terrain heights and contact shapes are approximate.
 - `src/game.ts` handles inputs, sound, camera, the fixed simulation clock and replay. `src/effects.ts` renders instanced particles. Static scenery and aircraft details are batched. The idle selector redraws only on view changes.
 - Aircraft dimensions and flight coefficients are gameplay approximations. Shared procedural shapes, simplified joint failure, collision proxies and water drag keep the simulation practical in a browser. This game is unsuitable for flight training or real accident reconstruction.
@@ -42,11 +45,18 @@ With Google Chrome installed and the server running, run the scripts below. Set 
 node scripts/check.mjs
 node scripts/capture.mjs
 node scripts/capture.mjs --video
+node scripts/capture.mjs --damage
 ```
 
 The capture script drives Chrome with a controlled animation clock. The silent MP4 combines actual browser frames at 15 fps and holds the selection screens for readability. It is not a real-time performance benchmark.
 
 ## Recorded results
+
+- [Emergency and impact recording](evidence/emergencies.mp4) · [Automated checks](evidence/damage-checks.txt)
+- [Gentle landing](evidence/impact-gentle.png) · [Nose gear collapse](evidence/impact-moderate.png) · [Severe impact](evidence/impact-severe.png) · [Debris](evidence/impact-debris.png)
+- [Emergencies](evidence/emergencies-menu.png) · [Wing break](evidence/wing-break.png) · [Engine failure](evidence/engine-failure.png) · [Engine fire](evidence/engine-fire.png) · [Cabin fire](evidence/cabin-fire.png) · [Cargo explosion](evidence/cargo-explosion.png) · [Replay](evidence/emergency-replay.png)
+
+### Original flight controls and scenery captures
 
 - [Gameplay video](evidence/gameplay.mp4)
 - [Startup](evidence/start.png) · [Aircraft library](evidence/fleet.png) · [Map selection](evidence/selection.png) · [Controls](evidence/controls.png) · [Side view and HUD](evidence/flight-controls.png)

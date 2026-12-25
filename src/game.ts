@@ -1,7 +1,7 @@
 import * as T from "three";
 import { fleet } from "./fleet";
 import { height, sky, world } from "./world";
-import { Sim, dt, clamp } from "./sim";
+import { Sim, dt, clamp, type Emergency } from "./sim";
 export function dispose(root: T.Object3D) {
   root.traverse((m) => {
     if (m instanceof T.Mesh) {
@@ -40,7 +40,8 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     acc = 0,
     lastUpdate = 0;
   const keys = new Set<string>();
-  type Input = [string[], number, number];
+  type Input = [string[], number, number, Emergency?];
+  let pending: Emergency | undefined;
   let history: Input[] = [],
     index = 0,
     previewKey = "";
@@ -57,6 +58,9 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     sound: false,
     pause(value: boolean) {
       game.paused = value;
+    },
+    emergency(event: Emergency) {
+      if (game.playing && !game.replay && sim.target(event)) pending = event;
     },
     audio() {
       if (!ctx) {
@@ -99,6 +103,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       if (replay && !history.length) return;
       if (!replay) history = [];
       sim.reset();
+      pending = undefined;
       index = 0;
       keys.clear();
       mx = my = 0;
@@ -217,13 +222,14 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       if (!play || game.paused) continue;
       const input: Input = game.replay
         ? history[index++]
-        : [[...keys], game.mouse ? mx : 0, game.mouse ? my : 0];
+        : [[...keys], game.mouse ? mx : 0, game.mouse ? my : 0, pending];
+      pending = undefined;
       if (!input) {
         game.paused = true;
         update();
         break;
       }
-      if (!game.replay && (!sim.impact || sim.time - sim.impact < 3))
+      if (!game.replay && (!sim.parts[0].loose || sim.time - sim.impact < 3))
         history.push(input);
       keys.delete("g");
       keys.delete("f");
@@ -263,8 +269,13 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     const target = sim.pos.clone();
     if (crash && sim.parts[0].loose) {
       const center = new T.Vector3();
-      for (const q of sim.parts) center.add(q.mesh.position);
-      target.lerp(center.divideScalar(sim.parts.length), crash * 0.68);
+      const pieces = sim.fragments.pieces;
+      for (let i = sim.crashStart; i < pieces.length; i++)
+        center.add(pieces[i].pos);
+      target.lerp(
+        center.divideScalar(Math.max(1, pieces.length - sim.crashStart)),
+        crash,
+      );
       target.y = Math.max(1, target.y);
     }
     camera.position

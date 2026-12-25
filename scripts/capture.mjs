@@ -52,7 +52,111 @@ const run = async (n) => {
 await tick();
 await tick();
 await page.evaluate(() => document.fonts.ready);
-if (!process.argv.includes("--video")) {
+if (process.argv.includes("--damage")) {
+  const dir = "node_modules/.tmp/damage";
+  mkdirSync(dir, { recursive: true });
+  let count = 0;
+  async function frame(n = 1) {
+    const data = await page.screenshot({ type: "jpeg", quality: 90 });
+    while (n--)
+      writeFileSync(
+        dir + "/" + String(count++).padStart(4, "0") + ".jpg",
+        data,
+      );
+  }
+  async function record(n, ms = 1000 / 15) {
+    for (let i = 0; i < n; i++) {
+      await tick(ms);
+      await frame();
+    }
+  }
+  await click(".launch");
+  await run(3);
+  await shot("emergencies-button");
+  for (const [i, name] of [
+    "Wing break",
+    "Engine failure",
+    "Engine fire",
+    "Cabin fire",
+    "Cargo explosion",
+  ].entries()) {
+    if (i >= 3) await page.keyboard.press("c");
+    await click(".emergency");
+    if (!i) {
+      await shot("emergencies-menu");
+      await frame(18);
+    }
+    await click(".scenarios > button:nth-of-type(" + (i + 1) + ")");
+    await record(i === 4 ? 3 : i === 0 ? 5 : 12);
+    await shot(name.toLowerCase().replace(" ", "-"));
+    assert.match(await page.locator(".status").textContent(), new RegExp(name));
+    await record(12);
+    if (i === 2) {
+      await page.keyboard.press("p");
+      await run(33);
+      await shot("emergency-replay");
+      assert.match(
+        await page.locator(".status").textContent(),
+        /REPLAY.*Engine fire/,
+      );
+      assert(await page.locator(".emergency").isDisabled());
+    }
+    await page.keyboard.press("r");
+    await run(3);
+    await page.waitForTimeout(120);
+    assert.equal(await page.locator(".status").textContent(), "");
+    assert.equal(
+      await page.locator(".hud strong").last().textContent(),
+      "100%",
+    );
+    console.log(name, "activation and restart OK");
+  }
+  for (const [name, steps, contact] of [
+    ["gentle", 8, 1770],
+    ["moderate", 20, 781],
+    ["severe", 110, 233],
+  ]) {
+    await page.keyboard.press("r");
+    await page.keyboard.press("g");
+    await key("ArrowUp", true);
+    await run(Math.floor(steps / 9));
+    await tick((((steps % 9) + 0.1) * 1000) / 90);
+    await key("ArrowUp", false);
+    await run(Math.floor((contact - steps - 55) / 9));
+    if (name !== "severe") await page.keyboard.press("c");
+    await record(10);
+    if (name === "severe") await record(15, 1000 / 45);
+    else await record(5, 1000 / 45);
+    await shot("impact-" + name);
+    assert.match(
+      await page.locator(".status").textContent(),
+      name === "gentle" ? /GROUND/ : /STRUCTURAL/,
+    );
+    await record(name === "severe" ? 42 : 10, 1000 / 30);
+    if (name === "severe") await shot("impact-debris");
+  }
+  execFileSync(ffmpeg.path, [
+    "-loglevel",
+    "error",
+    "-y",
+    "-framerate",
+    "15",
+    "-i",
+    dir + "/%04d.jpg",
+    "-frames:v",
+    String(count),
+    "-pix_fmt",
+    "yuv420p",
+    "-vcodec",
+    "libx264",
+    "-crf",
+    "19",
+    "-movflags",
+    "+faststart",
+    "evidence/emergencies.mp4",
+  ]);
+  console.log(count, "frames recorded");
+} else if (!process.argv.includes("--video")) {
   await click("header button");
   await shot("controls");
   await click("article button");

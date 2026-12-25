@@ -120,3 +120,131 @@ test("ramp launches gear and sandbox barriers break", () => {
   advance(s, 50);
   assert(s.destroyed > 0);
 });
+
+test("touchdown loads distinguish safe landing, nose gear collapse and full breakup", () => {
+  const s = fresh();
+  const land = (sink: number) => {
+    s.reset();
+    s.gear = true;
+    s.pos.y = s.p.r * 2.7 + 0.01;
+    s.vel.y = -sink;
+    advance(s, 65);
+    return s.fragments.pieces.length;
+  };
+  assert.equal(land(3), 0);
+  assert(s.ground);
+  const moderate = land(9);
+  assert(moderate > 0 && moderate < 100 && s.ground);
+  assert.deepEqual(
+    s.parts.filter((q) => q.loose).map((q) => q.kind),
+    ["gear"],
+  );
+  assert(land(80) > moderate * 10);
+  assert(s.parts[0].loose && s.parts.every((q) => !q.mesh.visible));
+  assert(s.fragments.pieces.every((q) => q.size.x < s.p.r));
+});
+
+test("speed, force and contact direction affect debris trajectories", () => {
+  const s = fresh();
+  function scatter(speed: number, power: number, axis: "x" | "z") {
+    s.reset();
+    s.vel.z = -speed;
+    const normal = s.pos.clone().set(0, 0, 0);
+    normal[axis] = 1;
+    s.hit(s.parts[1], power, false, normal);
+    return s.fragments.pieces.map((q) => q.vel.z);
+  }
+  const slow = scatter(30, 35, "x"),
+    fast = scatter(140, 35, "x");
+  assert(fast.length > slow.length);
+  assert(scatter(140, 90, "x").length > fast.length);
+  assert(fast.every((z) => z < 0));
+  assert(scatter(140, 35, "z").reduce((a, b) => a + b) > 0);
+});
+
+test("five emergency inputs are deterministic and reset across engine layouts", () => {
+  for (const id of [0, 8, 13, 15, 17, 19]) {
+    const s = new Sim(fleet[id], 0, airport);
+    for (const event of [
+      "Wing break",
+      "Engine failure",
+      "Engine fire",
+      "Cabin fire",
+      "Cargo explosion",
+    ] as const) {
+      function fly() {
+        s.step([], 0, 0, event);
+        advance(s, 60);
+        return [
+          s.pos.toArray(),
+          s.fuel,
+          s.fragments.pieces.map((q) => q.pos.toArray()),
+        ];
+      }
+      const result = fly();
+      assert(s.events.has(event) && !s.target(event));
+      switch (event) {
+        case "Wing break":
+          assert(s.roll > 0 && s.fragments.pieces.length > 0);
+          break;
+        case "Engine failure":
+          assert.equal(s.runningEngines, s.p.n - 1);
+          assert.equal(s.fuel, 1);
+          assert(s.particles.some((a) => a.type === "smoke"));
+          break;
+        case "Engine fire":
+          assert.equal(s.runningEngines, s.p.n - 1);
+          assert(s.fuel < 1 && s.particles.some((a) => a.type === "fire"));
+          break;
+        case "Cabin fire":
+          assert(
+            s.parts[2].hp < 0.55 && s.runningEngines === s.p.n && s.fuel < 1,
+          );
+          break;
+        case "Cargo explosion":
+          assert(
+            s.parts[4].loose && s.pitch < 0 && s.fragments.pieces.length > 0,
+          );
+          break;
+      }
+      s.reset();
+      assert(!s.events.size && !s.fragments.pieces.length && !s.failed.size);
+      assert.equal(s.runningEngines, s.p.n);
+      assert.deepEqual(fly(), result);
+      s.reset();
+    }
+  }
+});
+
+test("fleet breakup stays within the instance budget and settles", () => {
+  for (const p of fleet) {
+    const s = new Sim(p, 0, airport);
+    s.pos.y = p.r;
+    s.vel.y = -150;
+    s.step([]);
+    assert(
+      s.fragments.pieces.length > 600 && s.fragments.pieces.length <= 1800,
+      p.name,
+    );
+    s.drawFx();
+    assert.equal(s.fragments.mesh.count, s.fragments.pieces.length);
+    if (p.id === 0) {
+      advance(s, 900);
+      assert(s.fragments.pieces.some((q) => q.asleep));
+      assert(s.fragments.pieces.every((q) => q.pos.y >= 0));
+    }
+  }
+});
+
+test("fires burn through their target and leave the other systems intact", () => {
+  const s = fresh();
+  for (const event of ["Engine fire", "Cabin fire"] as const) {
+    s.reset();
+    const target = s.target(event)!;
+    s.step([], 0, 0, event);
+    advance(s, 690);
+    assert(target.loose && !target.mesh.visible);
+    assert(s.fragments.pieces.length > 0 && !s.parts[0].loose);
+    assert.equal(s.runningEngines, event === "Engine fire" ? 1 : 2);
+  }
+});

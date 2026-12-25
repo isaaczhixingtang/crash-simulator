@@ -2,6 +2,16 @@ import { plume } from "./effects";
 import * as T from "three";
 import { model, V, type Plane } from "./fleet";
 import { height, world } from "./world";
+import { Fragments } from "./fragments";
+export const emergencies = [
+  "Wing break",
+  "Engine failure",
+  "Engine fire",
+  "Cabin fire",
+  "Cargo explosion",
+] as const;
+export type Emergency = (typeof emergencies)[number];
+const up = new V(0, 1, 0);
 export const dt = 1 / 90;
 type Part = ReturnType<typeof model>[number];
 export const clamp = (v: number, a = -1, b = 1) => Math.min(b, Math.max(a, v));
@@ -30,6 +40,59 @@ export class Sim {
   burst = 0;
   seed = 1;
   fx = plume();
+  fragments = new Fragments();
+  crashStart = 0;
+  events = new Set<Emergency>();
+  failed = new Set<Part>();
+  get runningEngines() {
+    return this.parts.filter(
+      (q) => q.kind === "engine" && !q.loose && !this.failed.has(q),
+    ).length;
+  }
+  target(event: Emergency) {
+    if (this.parts[0].loose || this.events.has(event)) return;
+    switch (event) {
+      case "Wing break":
+        return this.parts.find((q) => q.kind === "wing" && !q.loose);
+      case "Engine failure":
+      case "Engine fire":
+        return (
+          this.parts.find(
+            (q) =>
+              q.kind === "engine" &&
+              !q.loose &&
+              q.heat < 2 &&
+              !this.failed.has(q),
+          ) ??
+          (event === "Engine fire"
+            ? this.parts.find(
+                (q) => q.kind === "engine" && !q.loose && q.heat < 2,
+              )
+            : undefined)
+        );
+      case "Cabin fire":
+        return !this.parts[2].loose ? this.parts[2] : undefined;
+      case "Cargo explosion":
+        return !this.parts[3].loose ? this.parts[3] : undefined;
+    }
+  }
+  trigger(event: Emergency) {
+    const q = this.target(event);
+    if (!q) return;
+    this.events.add(event);
+    if (event === "Wing break") this.detach(q, 42, new V(q.side, 0, 0));
+    else if (event === "Cargo explosion") {
+      this.emit(q.mesh.position, "fire", 60, 48);
+      this.burst = 0.85;
+      this.detach(q, 98, new V(0, 0, 0));
+      this.pitch -= 0.14;
+    } else {
+      if (q.kind === "engine") this.failed.add(q);
+      q.hp = Math.min(q.hp, 0.55);
+      q.mesh.material.color.setScalar(0.25);
+      if (event !== "Engine failure") q.heat = 2;
+    }
+  }
   rubble = new T.InstancedMesh(
     new T.BoxGeometry(2, 2, 2),
     new T.MeshLambertMaterial(),
@@ -48,7 +111,12 @@ export class Sim {
     this.map = map;
     this.parts = model(p);
     this.env = env;
-    this.root.add(...this.parts.map((q) => q.mesh), this.fx, this.rubble);
+    this.root.add(
+      ...this.parts.map((q) => q.mesh),
+      this.fx,
+      this.rubble,
+      this.fragments.mesh,
+    );
     this.rubble.frustumCulled = false;
     this.reset();
   }
@@ -76,6 +144,11 @@ export class Sim {
     });
     this.pos.set(0, this.map === 1 ? 115 : this.map === 4 ? 53 : 90, 0);
     this.vel.set(0, 0, -this.p.stall * 1.72);
+    this.events.clear();
+    this.failed.clear();
+    this.fragments.clear();
+    this.crashStart = 0;
+    this.rubble.count = 0;
     this.particles = [];
     this.fx.count = 0;
     for (const o of this.env.objects) {
@@ -88,7 +161,7 @@ export class Sim {
       q.hp = 1;
       q.mesh.material.color.set(0xffffff);
       q.mesh.visible = q.kind !== "gear";
-      q.mesh.position.copy(q.home);
+      q.mesh.position.copy(q.home).add(this.pos);
       q.mesh.rotation.set(0, 0, 0);
     }
   }
@@ -125,6 +198,7 @@ export class Sim {
       this.particles.splice(0, this.particles.length - 650);
   }
   drawFx() {
+    this.fragments.draw();
     const obj = new T.Object3D(),
       color = new T.Color();
     this.fx.count = this.rubble.count = 0;
@@ -168,12 +242,19 @@ export class Sim {
       );
       mesh.setColorAt(mesh.count++, color);
     });
-    for (const m of [this.fx, this.rubble]) {
+    for (const m of [this.fx, this.rubble, this.fragments.mesh]) {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
   }
-  detach(q: Part, power: number) {
+  shatter(q: Part, power: number, normal: T.Vector3, velocity: T.Vector3) {
+    if (!q.mesh.visible) return;
+    this.fragments.scatter(q.mesh, velocity, normal, power, this.p.r, () =>
+      this.rand(),
+    );
+    q.mesh.visible = false;
+  }
+  detach(q: Part, power: number, normal = up) {
     if (q.loose) return;
     q.loose = true;
     q.hp = 0;
@@ -190,10 +271,13 @@ export class Sim {
     q.spin
       .set(this.rand() - 0.5, this.rand() - 0.5, this.rand() - 0.5)
       .multiplyScalar(Math.min(9, power * 0.14));
+    if (q.kind === "core") this.crashStart = this.fragments.pieces.length;
+    this.shatter(q, power, normal, this.vel);
     for (const child of this.parts)
-      if (this.parts[child.parent] === q) this.detach(child, power * 0.76);
+      if (this.parts[child.parent] === q)
+        this.detach(child, power * 0.9, normal);
   }
-  hit(q: Part, power: number, wet = false) {
+  hit(q: Part, power: number, wet = false, normal = up) {
     if (q.loose) return;
     const tough =
       (q.kind === "gear"
@@ -220,17 +304,18 @@ export class Sim {
       }
     }
     if (q.hp <= 0) {
-      this.impact ||= this.time || dt;
-      this.detach(q, power);
+      if (q.kind === "core" || !this.impact) this.impact = this.time || dt;
+      this.detach(q, power, normal);
       if (power > 33 && q.parent >= 0) {
         const parent = this.parts[q.parent];
-        if (!parent.loose) this.hit(parent, power * 0.59, wet);
+        if (!parent.loose) this.hit(parent, power * 0.59, wet, normal);
       }
     }
   }
-  step(keys: string[], mx = 0, my = 0) {
+  step(keys: string[], mx = 0, my = 0, event?: Emergency) {
     const down = (k: string) => Number(keys.includes(k)),
       p = this.p;
+    if (event) this.trigger(event);
     this.time += dt;
     this.burst = Math.max(0, this.burst - dt);
     this.throttle = clamp(
@@ -266,16 +351,26 @@ export class Sim {
     this.yaw +=
       dt *
       ((down("q") - down("e")) * 0.37 * rate * live("fin").length +
+        (p.n > 1
+          ? (live("engine").reduce(
+              (sum, q) => sum + (this.failed.has(q) ? 0 : q.side),
+              0,
+            ) *
+              this.throttle *
+              0.22) /
+            p.n
+          : 0) +
         Math.sin(this.roll) * 0.52);
     const rot = new T.Quaternion().setFromEuler(
       new T.Euler(this.pitch, this.yaw, this.roll, "YXZ"),
     );
     const thrust =
-      ((this.throttle * live("engine").length) / p.n) * (this.fuel > 0 ? 1 : 0);
+      ((this.throttle * this.runningEngines) / p.n) * (this.fuel > 0 ? 1 : 0);
     const drag =
       (speed / p.max) ** 2 *
         (1 + (this.gear ? 0.7 : 0) + (this.flaps ? 0.9 : 0)) +
-      (this.brake ? (this.ground ? 2.9 : 1) : 0);
+      (this.brake ? (this.ground ? 2.9 : 1) : 0) +
+      (this.parts[2].loose ? 0.6 : 0);
     const next = Math.max(
       0,
       speed +
@@ -312,14 +407,25 @@ export class Sim {
     const wet = this.map === 3 && floor === 0;
     if (
       !wet &&
-      live("gear").length === 3 &&
+      live("gear").length >= 2 &&
       this.gear &&
       this.pos.y <= support + p.r * 2.7 &&
-      this.vel.y >= -5 &&
+      this.vel.y >= -12 &&
       this.vel.y <= 0.05 &&
       Math.abs(this.roll) < 0.13 &&
       this.pitch > -0.09
     ) {
+      // A hard, level touchdown can collapse the nose strut while the mains carry the load.
+      const noseGear = live("gear").find((q) => q.side === 0);
+      if (this.vel.y < -5 && noseGear) {
+        noseGear.mesh.position
+          .copy(noseGear.home)
+          .applyQuaternion(rot)
+          .add(this.pos);
+        noseGear.mesh.quaternion.copy(rot);
+        noseGear.mesh.visible = true;
+        this.hit(noseGear, -this.vel.y * 1.8 + speed * 0.07);
+      }
       this.pos.y = support + p.r * 2.7;
       this.vel.y = support > floor ? speed * 0.31 : 0;
       this.ground = true;
@@ -349,7 +455,8 @@ export class Sim {
     for (const q of this.parts) {
       const m = q.mesh,
         x = m.position;
-      if (!m.visible) continue;
+      // Keep a ballistic reference for the camera and burning fuel after breakup.
+      if (!m.visible && !(q.loose && (q.kind === "core" || q.heat))) continue;
       const h = height(this.map, x.x, x.z),
         water = this.map === 3 && h === 0;
       if (q.loose) {
@@ -374,82 +481,85 @@ export class Sim {
         x.y - q.radius <= h + 0.04 &&
         !(this.ground && q.kind === "gear")
       ) {
+        const normal =
+          this.map === 2 || (this.map === 3 && !water)
+            ? new V(
+                height(this.map, x.x - 1, x.z) - height(this.map, x.x + 1, x.z),
+                2,
+                height(this.map, x.x, x.z - 1) - height(this.map, x.x, x.z + 1),
+              ).normalize()
+            : up;
         const force =
-          Math.max(0, -this.vel.y) +
+          Math.max(0, -this.vel.dot(normal)) +
           speed * (water ? 0.52 : q.kind === "gear" ? 0.07 : 0.27);
-        if (force > 2) this.hit(q, force, water);
+        if (force > 2) this.hit(q, force, water, normal);
         if (q.kind === "core") {
           this.pos.y = h + q.radius;
           this.vel.y *= -0.21;
           this.vel.multiplyScalar(0.82);
         }
       }
-      for (const o of near) {
-        if (
-          o.broken ||
-          o.ramp ||
-          x.y > o.center.y + o.size.y / 2 + q.radius ||
-          x.y < o.center.y - o.size.y / 2 - q.radius ||
-          Math.abs(x.z - o.center.z) > o.size.z / 2 + q.radius ||
-          Math.abs(x.x - o.center.x) > o.size.x / 2 + q.radius
-        )
-          continue;
-        const v = q.loose ? q.vel : this.vel;
-        const depths = [
-          o.size.x / 2 + q.radius - Math.abs(x.x - o.center.x),
-          o.size.y / 2 + q.radius - Math.abs(x.y - o.center.y),
-          o.size.z / 2 + q.radius - Math.abs(x.z - o.center.z),
-        ];
-        const axis = depths.indexOf(Math.min(...depths));
-        const force = Math.abs(v.getComponent(axis)) + 0.085 * v.length();
-        if (force < 3) continue;
-        if (!q.loose) this.hit(q, force * (o.mesh ? 0.91 : 0.19));
-        if (o.mesh && force > 26 && this.map !== 0) {
-          o.broken = true;
-          o.mesh.visible = false;
-          this.destroyed++;
-          for (let j = 0; j < 95; j++)
-            this.emit(
-              new V(
-                o.center.x + (this.rand() - 0.5) * o.size.x,
-                this.rand() * o.size.y,
-                o.center.z + (this.rand() - 0.5) * o.size.z,
-              ),
-              "rubble",
-              1,
-              37,
-            );
+      if (!q.loose)
+        for (const o of near) {
+          if (
+            o.broken ||
+            o.ramp ||
+            x.y > o.center.y + o.size.y / 2 + q.radius ||
+            x.y < o.center.y - o.size.y / 2 - q.radius ||
+            Math.abs(x.z - o.center.z) > o.size.z / 2 + q.radius ||
+            Math.abs(x.x - o.center.x) > o.size.x / 2 + q.radius
+          )
+            continue;
+          const v = this.vel;
+          const depths = [
+            o.size.x / 2 + q.radius - Math.abs(x.x - o.center.x),
+            o.size.y / 2 + q.radius - Math.abs(x.y - o.center.y),
+            o.size.z / 2 + q.radius - Math.abs(x.z - o.center.z),
+          ];
+          const axis = depths.indexOf(Math.min(...depths));
+          const force = Math.abs(v.getComponent(axis)) + 0.085 * v.length();
+          if (force < 3) continue;
+          const normal = new V().setComponent(
+            axis,
+            Math.sign(x.getComponent(axis) - o.center.getComponent(axis)) || 1,
+          );
+          this.hit(q, force * (o.mesh ? 0.91 : 0.19), false, normal);
+          if (o.mesh && force > 26 && this.map !== 0) {
+            o.broken = true;
+            o.mesh.visible = false;
+            this.destroyed++;
+            for (let j = 0; j < 95; j++)
+              this.emit(
+                new V(
+                  o.center.x + (this.rand() - 0.5) * o.size.x,
+                  this.rand() * o.size.y,
+                  o.center.z + (this.rand() - 0.5) * o.size.z,
+                ),
+                "rubble",
+                1,
+                37,
+              );
+          }
+          if (q.loose) {
+            q.vel.multiplyScalar(0.6);
+            q.vel.setComponent(axis, q.vel.getComponent(axis) * -0.55);
+            break;
+          } else this.vel.multiplyScalar(0.94);
         }
-        if (q.loose) {
-          q.vel.multiplyScalar(0.6);
-          q.vel.setComponent(axis, q.vel.getComponent(axis) * -0.55);
-        } else this.vel.multiplyScalar(0.94);
-      }
+      if (!q.loose && this.failed.has(q) && !q.heat && this.rand() < 0.22)
+        this.emit(x, "smoke", 1, 2);
       if (q.heat && this.fuel > 0) {
+        if (!q.loose && q.heat === 2) {
+          q.hp -= dt * (q.kind === "engine" ? 0.12 : 0.075);
+          if (q.hp <= 0) this.detach(q, 36);
+        }
         this.fuel -= dt * 0.004 * q.heat;
         if (this.rand() < 0.34)
           this.emit(x, q.heat === 1 ? "leak" : "smoke", 1, 4);
         if (q.heat === 2 && this.rand() < 0.46) this.emit(x, "fire", 1, 6);
       }
     }
-    // Resolve closing contacts between separated pieces with a low restitution impulse.
-    for (let i = 0; i < this.parts.length; i++) {
-      const a = this.parts[i];
-      if (!a.loose || !a.mesh.visible) continue;
-      for (let j = 0; j < i; j++) {
-        const b = this.parts[j];
-        if (!b.loose || !b.mesh.visible) continue;
-        const n = a.mesh.position.clone().sub(b.mesh.position),
-          d = n.length();
-        if (!d || d > a.radius + b.radius) continue;
-        n.divideScalar(d);
-        const closing = a.vel.clone().sub(b.vel).dot(n);
-        if (closing >= 0) continue;
-        const share = b.radius ** 2 / (a.radius ** 2 + b.radius ** 2);
-        a.vel.addScaledVector(n, -1.24 * closing * share);
-        b.vel.addScaledVector(n, 1.24 * closing * (1 - share));
-      }
-    }
+    this.fragments.step(this.map, dt);
     if (this.parts[0].loose) {
       this.pos.copy(this.parts[0].mesh.position);
       this.vel.copy(this.parts[0].vel);
