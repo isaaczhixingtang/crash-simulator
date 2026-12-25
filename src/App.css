@@ -1,31 +1,449 @@
-.landing {
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/barlow-condensed/700.css";
+@import "@fontsource/barlow-condensed/800-italic.css";
+* {
   box-sizing: border-box;
-  display: grid;
-  min-height: 100svh;
-  place-items: center;
-  padding: clamp(1rem, 5vw, 4rem);
-  background: radial-gradient(ellipse at 50% 0%, #24333a, transparent 70%);
 }
-
-.landing__panel {
-  box-sizing: border-box;
-  width: min(100%, 55rem);
-  padding: clamp(1.5rem, 7vw, 5.5rem);
-  border: 1px solid #394750;
-  border-top: 3px solid #ffb454;
-  background: #171f27;
-}
-
-.landing h1 {
+body {
   margin: 0;
-  font-size: clamp(2.5rem, 8vw, 5rem);
-  line-height: 1;
-  letter-spacing: -0.055em;
+  background: #0c1522;
+  color: white;
+  font:
+    500 14px Inter,
+    sans-serif;
+  overflow: hidden;
 }
-
-.landing p {
-  margin: 1.25rem 0 0;
-  color: #b7c3ce;
-  font-size: clamp(1rem, 2.5vw, 1.25rem);
-  line-height: 1.5;
+main {
+  height: 100dvh;
+  --pad: 3.6vw;
+  --bar: 72px;
+  --dock: clamp(165px, 23vh, 226px);
+  --orange: #ff6727;
+}
+canvas {
+  position: absolute;
+  top: var(--bar);
+  width: 100%;
+  height: calc(100% - var(--bar) - var(--dock));
+  cursor: grab;
+  touch-action: none;
+}
+canvas:active {
+  cursor: grabbing;
+}
+.play canvas {
+  height: 100%;
+  top: 0;
+}
+header,
+button,
+.row,
+.logo,
+.label,
+.hint,
+nav,
+.hud,
+.keys > div {
+  display: flex;
+  align-items: center;
+}
+header,
+footer {
+  position: absolute;
+  width: 100%;
+  padding: 0 var(--pad);
+  background: #0e1826;
+}
+header {
+  height: var(--bar);
+  gap: 12px;
+  top: 0;
+  border-bottom: 1px solid #ffffff21;
+}
+.logo {
+  font: italic 800 34px "Barlow Condensed";
+  gap: 10px;
+  letter-spacing: 0.5px;
+}
+.logo svg,
+.label svg,
+.active {
+  color: var(--orange);
+}
+.tag,
+.label,
+.hud,
+.status,
+.name {
+  font-weight: 600;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  font-size: 12px;
+}
+.tag {
+  padding: 5px 0 5px 19px;
+  border-left: 1px solid #455263;
+  margin-left: 6px;
+  color: #b5c3d4;
+}
+.spacer {
+  flex: 1;
+}
+button {
+  border: 1px solid #ffffff33;
+  gap: 9px;
+  justify-content: center;
+  border-radius: 7px;
+  background: #ffffff07;
+  color: inherit;
+  font: 600 14px Inter;
+  cursor: pointer;
+  height: 40px;
+  padding: 0 15px;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+button:hover {
+  background-color: #ffffff24;
+  border-color: #fff;
+}
+button:has(svg:only-child) {
+  padding: 0 11px;
+}
+svg:not(.logo svg) {
+  width: 19px;
+  height: 19px;
+}
+.intro {
+  position: absolute;
+  top: calc(var(--bar) + 4.2vh);
+  left: var(--pad);
+  color: #101f31;
+}
+.label {
+  gap: 9px;
+}
+.intro .label svg {
+  color: #172e46;
+}
+em {
+  font-style: normal;
+  border-left: 1px solid #15284366;
+  padding-left: 12px;
+  margin-left: 3px;
+  font-size: 11px;
+}
+h1,
+h2 {
+  font: 700 clamp(42px, 4.45vw, 82px)/1 "Barlow Condensed";
+  margin: 8px 0 20px;
+  text-transform: uppercase;
+}
+.row {
+  gap: 8px;
+}
+.intro button {
+  background: #101e30e8;
+  color: white;
+  border-color: transparent;
+}
+.intro button:hover {
+  background: #294863;
+}
+.hint {
+  position: absolute;
+  bottom: calc(var(--dock) + 17px);
+  right: var(--pad);
+  gap: 7px;
+  background: #09121db5;
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 12px;
+  pointer-events: none;
+}
+footer {
+  bottom: 0;
+  height: var(--dock);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+  border-top: 1px solid #38485a;
+}
+.maps {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr) 1.28fr;
+  gap: 1.1vw;
+  height: 60%;
+}
+.maps button {
+  position: relative;
+  background-size: cover;
+  background-position: center;
+  align-items: end;
+  justify-content: start;
+  padding: 0 0 13px 15px;
+  height: 100%;
+  font: 700 clamp(18px, 1.6vw, 30px) "Barlow Condensed";
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  border-radius: 9px;
+  overflow: hidden;
+}
+.maps button:hover {
+  filter: brightness(1.16);
+}
+.chosen {
+  outline: 3px solid var(--orange);
+  outline-offset: -3px;
+}
+i {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: var(--orange);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+}
+i svg {
+  stroke-width: 3.4;
+}
+.maps .launch {
+  background: var(--orange);
+  color: #101922;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  font-size: clamp(22px, 2vw, 36px);
+  gap: 1vw;
+}
+.maps .launch svg {
+  width: 26px;
+  height: 26px;
+  stroke-width: 3;
+}
+aside {
+  position: fixed;
+  inset: 0;
+  background: #050e19ad;
+  display: grid;
+  place-items: center;
+  backdrop-filter: blur(8px);
+}
+article {
+  width: min(1060px, 94vw);
+  max-height: 92vh;
+  overflow: auto;
+  background: #111e2e;
+  padding: 26px;
+  border-radius: 15px;
+  border: 1px solid #39495a;
+}
+h2 {
+  font-size: 36px;
+  margin: 0;
+}
+nav {
+  gap: 8px;
+  margin: 20px 0;
+  flex-wrap: wrap;
+}
+.fleet,
+.keys {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 9px;
+}
+.fleet button {
+  height: 74px;
+  justify-content: start;
+  text-align: left;
+  padding: 6px;
+  background: #213348;
+}
+.fleet button:hover {
+  background: #334961;
+}
+.fleet img {
+  width: 36%;
+}
+small {
+  display: block;
+  color: #a6b9cb;
+  margin-top: 5px;
+  font-size: 11px;
+}
+.keys {
+  margin-top: 22px;
+  grid-template-columns: 1fr 1fr;
+}
+.keys > div {
+  gap: 18px;
+  background: #1b2b3d;
+  padding: 10px;
+}
+kbd {
+  color: #ffa06a;
+  min-width: 96px;
+  text-align: center;
+  font-size: 15px;
+}
+.play header {
+  background: #09131ee0;
+}
+.name,
+.status,
+.hud,
+.tips,
+.aim {
+  position: absolute;
+  pointer-events: none;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.name,
+.status,
+.hud {
+  background: #071422df;
+  border-radius: 8px;
+  padding: 12px 18px;
+}
+.name {
+  top: 90px;
+}
+.status {
+  top: 137px;
+  background: #ea571a;
+}
+.status:empty {
+  display: none;
+}
+.aim {
+  top: 40%;
+  font: 32px monospace;
+  text-shadow: 0 1px 3px #000;
+}
+.hud {
+  bottom: 48px;
+  gap: 3vw;
+  font-size: 10px;
+  color: #b1c6db;
+}
+strong {
+  display: block;
+  font: 700 24px "Barlow Condensed";
+  letter-spacing: 0;
+  color: white;
+  margin-top: 3px;
+}
+.toggles {
+  display: flex;
+  gap: 8px;
+}
+.tips {
+  bottom: 16px;
+  font-size: 13px;
+  text-shadow: 0 1px 4px black;
+  background: #081827af;
+  padding: 5px 12px;
+  border-radius: 4px;
+}
+@media (max-width: 960px) {
+  .tag,
+  .play .logo {
+    display: none;
+  }
+  .maps {
+    gap: 8px;
+  }
+  .maps button {
+    padding: 8px;
+  }
+  .fleet {
+    grid-template-columns: 1fr 1fr;
+  }
+  .hud {
+    gap: 1.6vw;
+  }
+  .intro {
+    top: calc(var(--bar) + 15px);
+  }
+  .intro h1 {
+    font-size: 36px;
+    margin-bottom: 10px;
+  }
+  main {
+    --bar: 59px;
+  }
+  .tips {
+    font-size: 11px;
+  }
+}
+@media (max-width: 680px) {
+  main {
+    --dock: 215px;
+  }
+  .maps {
+    grid-template-columns: repeat(3, 1fr);
+    height: 74%;
+  }
+  .logo {
+    font-size: 23px;
+  }
+  .logo svg {
+    width: 32px;
+  }
+  header {
+    gap: 4px;
+  }
+  button {
+    padding: 5px;
+    font-size: 12px;
+  }
+  .play header button {
+    font-size: 0;
+    gap: 0;
+  }
+  .fleet,
+  .keys {
+    grid-template-columns: 1fr;
+  }
+  .hud {
+    flex-wrap: wrap;
+    width: 96%;
+    justify-content: space-around;
+  }
+  .tips {
+    white-space: normal;
+    width: 96%;
+    bottom: 4px;
+  }
+  .hint {
+    font-size: 10px;
+  }
+  .intro h1 {
+    font-size: 30px;
+  }
+  .intro button {
+    height: 33px;
+  }
+}
+.intro:before {
+  content: "";
+  position: absolute;
+  inset: -5vh -11vw -6vh -5vw;
+  background: radial-gradient(ellipse at 29% 38%, #e7f4ffc9, transparent 67%);
+  pointer-events: none;
+}
+.intro > * {
+  position: relative;
+}
+.fleet button {
+  height: clamp(62px, 8vh, 82px);
 }

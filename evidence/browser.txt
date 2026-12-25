@@ -1,0 +1,36 @@
+controls []
+airport [ '' ]
+impact [ 'STRUCTURAL FAILURE' ]
+debris [ 'STRUCTURAL FAILURE' ]
+replay [ 'REPLAY　STRUCTURAL FAILURE' ]
+restart [ '' ]
+flight-controls [ 'MOUSE STEERING' ]
+selection []
+city [ '' ]
+building [ 'STRUCTURAL FAILURE' ]
+mountains [ '' ]
+islands [ '' ]
+water [ 'WATER IMPACT' ]
+sandbox [ '' ]
+Flight loaded Boeing 737-800
+Flight loaded Airbus A320neo
+Flight loaded Boeing 747-400
+Flight loaded Airbus A380-800
+Flight loaded Boeing 787-9
+Flight loaded Airbus A350-900
+Flight loaded Embraer E190
+Flight loaded Concorde
+Flight loaded F-16 Fighting Falcon
+Flight loaded F-15 Eagle
+Flight loaded F-22 Raptor
+Flight loaded F/A-18 Hornet
+Flight loaded A-10 Thunderbolt II
+Flight loaded C-130 Hercules
+Flight loaded C-17 Globemaster III
+Flight loaded Antonov An-225
+Flight loaded Boeing 777F
+Flight loaded Cessna 172
+Flight loaded Piper PA-28
+Flight loaded Gulfstream G650
+Flight loaded Learjet 75
+Flight loaded Beechcraft King Air
