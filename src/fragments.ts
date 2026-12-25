@@ -1,0 +1,133 @@
+import * as T from "three";
+import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js";
+import { height } from "./world";
+
+const limit = 1800;
+export class Fragments {
+  mesh = new T.InstancedMesh(
+    new T.BoxGeometry(),
+    new T.MeshLambertMaterial(),
+    limit,
+  );
+  pieces: {
+    pos: T.Vector3;
+    vel: T.Vector3;
+    spin: T.Vector3;
+    rotation: T.Euler;
+    size: T.Vector3;
+    asleep: boolean;
+  }[] = [];
+  constructor() {
+    this.mesh.count = 0;
+    this.mesh.frustumCulled = false;
+    this.mesh.castShadow = true;
+    this.mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    const g = this.mesh.geometry,
+      a = g.attributes.position;
+    for (let i = 0; i < a.count; i++)
+      a.setX(i, a.getX(i) * (1 + a.getZ(i) * 0.63) + a.getZ(i) * 0.28);
+    g.computeVertexNormals();
+  }
+  clear() {
+    this.pieces.length = this.mesh.count = 0;
+  }
+  scatter(
+    mesh: T.Mesh,
+    velocity: T.Vector3,
+    normal: T.Vector3,
+    power: number,
+    radius: number,
+    rand: () => number,
+  ) {
+    const energy = Math.min(1, (power + velocity.length() * 0.14) / 115);
+    const count = Math.min(
+      limit - this.pieces.length,
+      Math.round(18 + energy * 68),
+    );
+    if (!count) return;
+    // Sample painted surfaces by area so fine details don't dominate the debris.
+    const sampler = new MeshSurfaceSampler(mesh).build();
+    Object.assign(sampler, { randomFunction: rand });
+    const color = new T.Color(),
+      surface = new T.Vector3();
+    const impulse = velocity
+      .clone()
+      .addScaledVector(normal, -1.22 * Math.min(0, velocity.dot(normal)));
+    for (let i = 0; i < count; i++) {
+      const pos = new T.Vector3();
+      sampler.sample(pos, surface, color);
+      pos.applyQuaternion(mesh.quaternion).add(mesh.position);
+      const vel = impulse
+        .clone()
+        .multiplyScalar(0.42 + rand() * 0.53)
+        .addScaledVector(surface.applyQuaternion(mesh.quaternion), energy * 12)
+        .addScaledVector(
+          new T.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5),
+          energy * 50,
+        )
+        .addScaledVector(normal, energy * rand() * 12);
+      const width =
+        radius * (0.18 + rand() ** 2 * 0.64) * (1.27 - 0.57 * energy);
+      const size = new T.Vector3(
+        width,
+        width * (0.06 + 0.24 * rand()),
+        width * (0.28 + rand() * 0.85),
+      );
+      const spin = new T.Vector3(
+        rand() - 0.5,
+        rand() - 0.5,
+        rand() - 0.5,
+      ).multiplyScalar(10 + energy * 25);
+      if (rand() < 0.24) color.set(0x435262);
+      this.mesh.setColorAt(this.pieces.length, color);
+      this.pieces.push({
+        pos,
+        vel,
+        spin,
+        size,
+        rotation: new T.Euler(rand() * 6, rand() * 6, rand() * 6),
+        asleep: false,
+      });
+    }
+    this.mesh.instanceColor!.needsUpdate = true;
+  }
+  step(map: number, dt: number) {
+    for (const piece of this.pieces) {
+      if (piece.asleep) continue;
+      const { pos, vel, spin, rotation, size } = piece;
+      vel.y -= 9.81 * dt;
+      vel.multiplyScalar(1 / (1 + dt * 0.006 * vel.length()));
+      pos.addScaledVector(vel, dt);
+      rotation.x += spin.x * dt;
+      rotation.y += spin.y * dt;
+      rotation.z += spin.z * dt;
+      const floor = height(map, pos.x, pos.z);
+      if (pos.y > floor + size.y / 2) continue;
+      if (map === 3 && floor === 0) {
+        vel.multiplyScalar(0.93);
+        if (pos.y < -size.x * 2) piece.asleep = true;
+        continue;
+      }
+      pos.y = floor + size.y / 2;
+      vel.y = Math.abs(vel.y) * 0.32;
+      vel.multiplyScalar(0.85);
+      spin.multiplyScalar(0.8);
+      if (vel.lengthSq() < 0.25) {
+        rotation.x = rotation.z = 0;
+        piece.asleep = true;
+      }
+    }
+  }
+  draw() {
+    const obj = new T.Object3D();
+    this.mesh.count = this.pieces.length;
+    this.pieces.forEach(({ pos, rotation, size }, i) => {
+      obj.position.copy(pos);
+      obj.rotation.copy(rotation);
+      obj.scale.copy(size);
+      obj.updateMatrix();
+      this.mesh.setMatrixAt(i, obj.matrix);
+    });
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}

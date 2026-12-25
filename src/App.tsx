@@ -1,5 +1,10 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import {
+  TriangleAlert,
+  Flame,
+  Plane,
+  Fan,
+  Bomb,
   ChevronLeft,
   ChevronRight,
   LayoutGrid,
@@ -21,7 +26,15 @@ import {
 import { fleet } from "./fleet";
 import { maps, height } from "./world";
 import { engine } from "./game";
+import { emergencies } from "./sim";
 import "./App.css";
+const scenarios = [
+  [Plane, "Lose one wing and bank toward the break"],
+  [Fan, "Cut thrust from one engine"],
+  [Flame, "Ignite an engine and damage its mount"],
+  [Flame, "Start a structural fire in the forward fuselage"],
+  [Bomb, "Blast open the aft fuselage and sever the tail"],
+] as const;
 const controls = [
   ["W / S", "Throttle up / down"],
   ["↑ / ↓", "Pitch down / up"],
@@ -83,6 +96,14 @@ function App() {
         <div className="spacer" />
         {play && (
           <>
+            <button
+              className="emergency"
+              title="Emergencies"
+              disabled={g.replay || s?.parts[0].loose}
+              onClick={() => dialog("Emergencies")}
+            >
+              <TriangleAlert /> Emergencies
+            </button>
             <button title="Hangar" onClick={() => g.start(false)}>
               <Home />
             </button>
@@ -195,17 +216,26 @@ function App() {
             </div>
             <div className="status">
               {g.replay ? (g.paused ? "REPLAY COMPLETE " : "REPLAY　") : ""}
+              {s.events.size > 0 &&
+                !s.impact &&
+                !s.stall &&
+                [...s.events].join(" · ") +
+                  (s.failed.size
+                    ? " · " + s.runningEngines + "/" + p.n + " engines online"
+                    : "")}
               {s.water
                 ? "WATER IMPACT"
                 : s.impact
                   ? "STRUCTURAL FAILURE"
                   : s.stall
                     ? "STALL"
-                    : s.ground
-                      ? "GROUND"
-                      : g.mouse
-                        ? "MOUSE STEERING"
-                        : ""}
+                    : s.events.size
+                      ? ""
+                      : s.ground
+                        ? "GROUND"
+                        : g.mouse
+                          ? "MOUSE STEERING"
+                          : ""}
             </div>
             <div className="aim">＋</div>
             <div className="hud">
@@ -274,7 +304,10 @@ function App() {
       )}
       {modal && (
         <aside onClick={() => dialog("")}>
-          <article onClick={(e) => e.stopPropagation()}>
+          <article
+            className={modal === "Emergencies" ? "scenarios" : ""}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="row">
               <h2>{modal}</h2>
               <div className="spacer" />
@@ -282,7 +315,31 @@ function App() {
                 <X />
               </button>
             </div>
-            {modal === "Controls" ? (
+            {modal === "Emergencies" && s && g ? (
+              <>
+                <p>Flight paused · Select an emergency to resume</p>
+                {emergencies.map((event, i) => {
+                  const [Icon, description] = scenarios[i];
+                  return (
+                    <button
+                      key={event}
+                      disabled={!s.target(event)}
+                      onClick={() => {
+                        g.emergency(event);
+                        dialog("");
+                      }}
+                    >
+                      <Icon />
+                      <span>
+                        {event}
+                        <small>{description}</small>
+                      </span>
+                      {s.events.has(event) ? <Check /> : <ChevronRight />}
+                    </button>
+                  );
+                })}
+              </>
+            ) : modal === "Controls" ? (
               <div className="keys">
                 {controls.map(([k, t]) => (
                   <div key={k}>
