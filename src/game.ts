@@ -261,23 +261,32 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     const angle = play
       ? yaw + sim.yaw + crash * (sim.map === 1 ? 0.31 : 1.02)
       : yaw + 2.37;
-    const tilt = elevation + crash * 0.29;
+    const wreck = sim.parts[0].loose && sim.parts.some((q) => q.mesh.visible);
+    const tilt = elevation + crash * (wreck ? 0.49 : 0.29);
     const dist =
       scale *
       zoom *
-      (play ? 1.62 + crash * 0.54 : Math.max(1.01, 1.48 / camera.aspect));
+      (play
+        ? 1.62 + crash * (wreck ? -0.28 : 0.54)
+        : Math.max(1.01, 1.48 / camera.aspect));
     const target = sim.pos.clone();
     if (crash && sim.parts[0].loose) {
       const center = new T.Vector3();
       const pieces = sim.fragments.pieces;
-      for (let i = sim.crashStart; i < pieces.length; i++)
-        center.add(pieces[i].pos);
-      // Give recognizable sections more camera weight than individual chips.
-      let weight = pieces.length - sim.crashStart;
-      for (const q of sim.parts) {
-        if (!q.loose || !q.mesh.visible) continue;
-        center.addScaledVector(q.mesh.position, 36);
-        weight += 36;
+      // Track the structural wreckage even if the lighter chips fly far away.
+      let weight = 0;
+      if (wreck) {
+        for (const q of sim.parts) {
+          if (!q.mesh.visible) continue;
+          const size = q.size.length();
+          center.addScaledVector(q.mesh.position, size);
+          weight += size;
+        }
+      } else {
+        for (let i = sim.crashStart; i < pieces.length; i++) {
+          center.add(pieces[i].pos);
+          weight++;
+        }
       }
       if (weight) target.lerp(center.divideScalar(weight), crash);
       target.y = Math.max(1, target.y);
@@ -294,7 +303,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       height(sim.map, camera.position.x, camera.position.z) + 2,
       camera.position.y,
     );
-    if (play) target.y += scale * 0.065;
+    if (play) target.y += scale * 0.065 * (wreck ? 1 - crash : 1);
     camera.lookAt(target);
     if (!play) camera.translateY(scale * 0.068);
     light(sim.pos);
