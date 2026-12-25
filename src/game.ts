@@ -1,0 +1,298 @@
+import * as T from "three";
+import { fleet } from "./fleet";
+import { height, sky, world } from "./world";
+import { Sim, dt, clamp } from "./sim";
+export function dispose(root: T.Object3D) {
+  root.traverse((m) => {
+    if (m instanceof T.Mesh) {
+      m.geometry.dispose();
+      m.material.dispose();
+      if (m instanceof T.InstancedMesh) m.dispose();
+    }
+  });
+}
+export function engine(canvas: HTMLCanvasElement, update: () => void) {
+  const renderer = new T.WebGLRenderer({
+    canvas,
+    antialias: true,
+    preserveDrawingBuffer: true,
+  });
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFShadowMap;
+  renderer.setPixelRatio(Math.min(1.5, devicePixelRatio));
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera(38, 1, 0.65, 6900),
+    light = sky(scene);
+  const flash = new T.PointLight(0xff6e12, 0, 95);
+  scene.add(flash);
+  let sim = new Sim(fleet[0], 0);
+  scene.add(sim.root, sim.env.root);
+  let yaw = 0,
+    elevation = 0.125,
+    zoom = 1,
+    drag = false,
+    lastX = 0,
+    lastY = 0,
+    mx = 0,
+    my = 0,
+    frame = 0,
+    previous = 0,
+    acc = 0,
+    lastUpdate = 0;
+  const keys = new Set<string>();
+  type Input = [string[], number, number];
+  let history: Input[] = [],
+    index = 0,
+    previewKey = "";
+  let ctx: AudioContext | undefined, gain: GainNode | undefined;
+  const game = {
+    get sim() {
+      return sim;
+    },
+    playing: false,
+    slow: false,
+    replay: false,
+    paused: false,
+    mouse: false,
+    sound: false,
+    pause(value: boolean) {
+      game.paused = value;
+    },
+    audio() {
+      if (!ctx) {
+        ctx = new AudioContext();
+        gain = ctx.createGain();
+        gain.connect(ctx.destination);
+        const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate),
+          a = buf.getChannelData(0);
+        let v = 0;
+        for (let j = 0; j < a.length; j++) {
+          v = 0.89 * v + 0.11 * (Math.random() * 2 - 1);
+          a[j] = v;
+        }
+        const source = ctx.createBufferSource();
+        source.buffer = buf;
+        source.loop = true;
+        source.connect(gain);
+        source.start();
+      }
+      game.sound = !game.sound;
+      update();
+    },
+    select(id: number, map: number) {
+      const env = sim.map === map ? sim.env : world(map);
+      if (env !== sim.env) {
+        scene.remove(sim.env.root);
+        dispose(sim.env.root);
+        scene.add(env.root);
+      }
+      scene.remove(sim.root);
+      dispose(sim.root);
+      sim = new Sim(fleet[id], map, env);
+      scene.add(sim.root);
+      yaw = 0;
+      zoom = 1;
+      elevation = 0.125;
+      update();
+    },
+    start(play = true, replay = false) {
+      if (replay && !history.length) return;
+      if (!replay) history = [];
+      sim.reset();
+      index = 0;
+      keys.clear();
+      mx = my = 0;
+      yaw = 0;
+      zoom = 1;
+      elevation = play ? 0.22 : 0.125;
+      Object.assign(game, {
+        playing: play,
+        replay,
+        paused: false,
+        slow: replay,
+        mouse: false,
+      });
+      if (replay)
+        while (index < history.length - 540) applyInput(history[index++]);
+      update();
+    },
+    key(k: string) {
+      if (!game.playing) return;
+      if (k === "escape") game.start(false);
+      if (k === "r") game.start();
+      if (k === "p") game.start(true, true);
+      if (k === " ") game.slow = !game.slow;
+      if (k === "m") game.mouse = !game.mouse;
+      if (k === "c") yaw = (yaw + Math.PI / 2) % (Math.PI * 2);
+      if (
+        !game.replay &&
+        !game.paused &&
+        [
+          "w",
+          "s",
+          "q",
+          "e",
+          "b",
+          "g",
+          "f",
+          "arrowup",
+          "arrowdown",
+          "arrowleft",
+          "arrowright",
+        ].includes(k)
+      )
+        keys.add(k);
+      update();
+    },
+    destroy() {
+      cancelAnimationFrame(frame);
+      dispose(scene);
+      renderer.dispose();
+      ctx?.close();
+      window.removeEventListener("keydown", keyDown);
+      window.removeEventListener("keyup", keyUp);
+      window.removeEventListener("blur", blur);
+    },
+  };
+  function keyDown(e: KeyboardEvent) {
+    if (e.repeat || !game.playing) return;
+    if (e.key === " " || e.key.startsWith("Arrow")) e.preventDefault();
+    game.key(e.key.toLowerCase());
+  }
+  function keyUp(e: KeyboardEvent) {
+    if (!["g", "f"].includes(e.key.toLowerCase()))
+      keys.delete(e.key.toLowerCase());
+  }
+  function blur() {
+    keys.clear();
+    mx = my = 0;
+  }
+  window.addEventListener("keydown", keyDown);
+  window.addEventListener("keyup", keyUp);
+  window.addEventListener("blur", blur);
+  canvas.onpointerdown = (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    drag = true;
+    lastX = e.clientX;
+    lastY = e.clientY;
+  };
+  canvas.onpointerup = canvas.onpointercancel = () => {
+    drag = false;
+  };
+  canvas.onpointermove = (e) => {
+    if (drag) {
+      yaw -= (e.clientX - lastX) * 0.009;
+      elevation = clamp(elevation + (e.clientY - lastY) * 0.005, 0.035, 1.46);
+      lastX = e.clientX;
+      lastY = e.clientY;
+    } else {
+      mx = clamp((e.clientX / innerWidth) * 2 - 1);
+      my = clamp((e.clientY / innerHeight) * 2 - 1);
+    }
+  };
+  canvas.onwheel = (e) => {
+    zoom = clamp(zoom + e.deltaY * 0.001, 0.49, 2.6);
+  };
+  function applyInput(input: Input) {
+    if (input[0].includes("g")) sim.gear = !sim.gear;
+    if (input[0].includes("f")) sim.flaps = !sim.flaps;
+    sim.step(...input);
+  }
+  function tick(now: number) {
+    const play = game.playing,
+      p = sim.p,
+      w = canvas.clientWidth,
+      h = canvas.clientHeight;
+    if (
+      canvas.width !== Math.floor(w * renderer.getPixelRatio()) ||
+      canvas.height !== Math.floor(h * renderer.getPixelRatio())
+    )
+      renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    acc += Math.min(0.1, (now - previous) * 0.001) * (game.slow ? 0.25 : 1);
+    previous = now;
+    while (acc >= dt) {
+      acc -= dt;
+      if (!play || game.paused) continue;
+      const input: Input = game.replay
+        ? history[index++]
+        : [[...keys], game.mouse ? mx : 0, game.mouse ? my : 0];
+      if (!input) {
+        game.paused = true;
+        update();
+        break;
+      }
+      if (!game.replay && (!sim.impact || sim.time - sim.impact < 3))
+        history.push(input);
+      keys.delete("g");
+      keys.delete("f");
+      applyInput(input);
+    }
+    if (gain)
+      gain.gain.value =
+        game.sound && play && !game.paused
+          ? 0.13 + sim.throttle * 0.24 + sim.burst * 3
+          : 0;
+    const view = [w, h, p.id, sim.map, yaw, zoom, elevation].join(",");
+    if (!play && view === previewKey) {
+      frame = requestAnimationFrame(tick);
+      return;
+    }
+    previewKey = play ? "" : view;
+    const scale = Math.max(p.l, p.w);
+    if (!play) {
+      sim.pos.set(0, height(sim.map, 0, 0) + 2.7 * p.r + 0.055, 0);
+      for (const q of sim.parts) {
+        q.mesh.visible = true;
+        q.mesh.position.copy(q.home).add(sim.pos);
+      }
+    }
+    const crash =
+      play && sim.impact
+        ? 1 - Math.exp(-Math.max(0, sim.time - sim.impact) * 2.65)
+        : 0;
+    const angle = play
+      ? yaw + sim.yaw + crash * (sim.map === 1 ? 0.31 : 1.02)
+      : yaw + 2.37;
+    const tilt = elevation + crash * 0.29;
+    const dist =
+      scale *
+      zoom *
+      (play ? 1.62 + crash * 0.54 : Math.max(1.01, 1.48 / camera.aspect));
+    const target = sim.pos.clone();
+    if (crash && sim.parts[0].loose) {
+      const center = new T.Vector3();
+      for (const q of sim.parts) center.add(q.mesh.position);
+      target.lerp(center.divideScalar(sim.parts.length), crash * 0.68);
+      target.y = Math.max(1, target.y);
+    }
+    camera.position
+      .set(
+        Math.sin(angle) * Math.cos(tilt),
+        Math.sin(tilt),
+        Math.cos(angle) * Math.cos(tilt),
+      )
+      .multiplyScalar(dist)
+      .add(target);
+    camera.position.y = Math.max(
+      height(sim.map, camera.position.x, camera.position.z) + 2,
+      camera.position.y,
+    );
+    if (play) target.y += scale * 0.065;
+    camera.lookAt(target);
+    if (!play) camera.translateY(scale * 0.068);
+    light(sim.pos);
+    flash.position.copy(sim.pos);
+    flash.intensity = sim.burst * 7800;
+    sim.drawFx();
+    renderer.render(scene, camera);
+    if (play && now - lastUpdate > 80) {
+      lastUpdate = now;
+      update();
+    }
+    frame = requestAnimationFrame(tick);
+  }
+  frame = requestAnimationFrame(tick);
+  return game;
+}

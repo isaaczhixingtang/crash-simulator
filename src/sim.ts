@@ -1,0 +1,464 @@
+import { plume } from "./effects";
+import * as T from "three";
+import { model, V, type Plane } from "./fleet";
+import { height, world } from "./world";
+export const dt = 1 / 90;
+type Part = ReturnType<typeof model>[number];
+export const clamp = (v: number, a = -1, b = 1) => Math.min(b, Math.max(a, v));
+export class Sim {
+  p: Plane;
+  map: number;
+  parts: Part[];
+  env: ReturnType<typeof world>;
+  root = new T.Group();
+  pos = new V();
+  vel = new V();
+  pitch = 0;
+  roll = 0;
+  yaw = 0;
+  throttle = 0.66;
+  gear = false;
+  flaps = false;
+  brake = false;
+  stall = false;
+  ground = false;
+  fuel = 1;
+  time = 0;
+  impact = 0;
+  water = false;
+  destroyed = 0;
+  burst = 0;
+  seed = 1;
+  fx = plume();
+  rubble = new T.InstancedMesh(
+    new T.BoxGeometry(2, 2, 2),
+    new T.MeshLambertMaterial(),
+    650,
+  );
+  particles: {
+    pos: T.Vector3;
+    v: T.Vector3;
+    age: number;
+    life: number;
+    size: number;
+    type: string;
+  }[] = [];
+  constructor(p: Plane, map: number, env = world(map)) {
+    this.p = p;
+    this.map = map;
+    this.parts = model(p);
+    this.env = env;
+    this.root.add(...this.parts.map((q) => q.mesh), this.fx, this.rubble);
+    this.rubble.frustumCulled = false;
+    this.reset();
+  }
+  rand() {
+    return (this.seed = (this.seed * 16807) % 2147483647) / 2147483647;
+  }
+  reset() {
+    Object.assign(this, {
+      pitch: 0,
+      roll: 0,
+      yaw: 0,
+      throttle: 0.66,
+      gear: false,
+      flaps: false,
+      brake: false,
+      stall: false,
+      ground: false,
+      fuel: 1,
+      time: 0,
+      impact: 0,
+      water: false,
+      destroyed: 0,
+      burst: 0,
+      seed: 1,
+    });
+    this.pos.set(0, this.map === 1 ? 115 : this.map === 4 ? 53 : 90, 0);
+    this.vel.set(0, 0, -this.p.stall * 1.72);
+    this.particles = [];
+    this.fx.count = 0;
+    for (const o of this.env.objects) {
+      o.broken = false;
+      if (o.mesh) o.mesh.visible = true;
+    }
+    for (const q of this.parts) {
+      q.loose = false;
+      q.heat = 0;
+      q.hp = 1;
+      q.mesh.material.color.set(0xffffff);
+      q.mesh.visible = q.kind !== "gear";
+      q.mesh.position.copy(q.home);
+      q.mesh.rotation.set(0, 0, 0);
+    }
+  }
+  emit(pos: T.Vector3, type: string, count: number, power = 1) {
+    for (let j = 0; j < count; j++) {
+      const v = new V(
+        this.rand() - 0.5,
+        this.rand() * 0.85,
+        this.rand() - 0.5,
+      ).multiplyScalar(power);
+      if (type === "smoke" || type === "fire") v.y += 6;
+      this.particles.push({
+        pos: pos.clone(),
+        v,
+        type,
+        life:
+          (0.48 + this.rand()) *
+          (type === "smoke" ? 3 : type === "fire" ? 0.68 : 1.6),
+        age: 0,
+        size:
+          (0.45 + this.rand()) *
+          (type === "fire"
+            ? this.p.r * 0.54
+            : type === "smoke"
+              ? this.p.r * 0.57
+              : type === "water"
+                ? 0.93
+                : type === "leak"
+                  ? 0.14
+                  : 1),
+      });
+    }
+    if (this.particles.length > 650)
+      this.particles.splice(0, this.particles.length - 650);
+  }
+  drawFx() {
+    const obj = new T.Object3D(),
+      color = new T.Color();
+    this.fx.count = this.rubble.count = 0;
+    this.particles.forEach(({ age, life, type, pos, size }, j) => {
+      const t = age / life;
+      obj.position.copy(pos);
+      obj.rotation.set(j + t * 3, j * 7, t * 6);
+      obj.scale.setScalar(
+        size *
+          (type === "smoke"
+            ? 1 + 1.9 * t
+            : type === "fire"
+              ? 1 + Math.sin(t * 3)
+              : 1) *
+          Math.min(1, (1 - t) * 4),
+      );
+      if (type === "rubble") obj.scale.set(4 * size, 2 * size, 3 * size);
+      const mesh = type === "rubble" ? this.rubble : this.fx;
+      obj.updateMatrix();
+      mesh.setMatrixAt(mesh.count, obj.matrix);
+      color.set(
+        type === "water"
+          ? j % 2
+            ? 0xdffaff
+            : 0x95dcee
+          : type === "fire"
+            ? t < 0.25
+              ? 0xffd96a
+              : t < 0.57
+                ? 0xff7807
+                : 0xf44308
+            : type === "smoke"
+              ? j % 2
+                ? 0x333842
+                : 0x4a4b4c
+              : type === "leak"
+                ? 0x889294
+                : j % 2
+                  ? 0x73828a
+                  : 0x364554,
+      );
+      mesh.setColorAt(mesh.count++, color);
+    });
+    for (const m of [this.fx, this.rubble]) {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
+  }
+  detach(q: Part, power: number) {
+    if (q.loose) return;
+    q.loose = true;
+    q.hp = 0;
+    q.vel
+      .copy(this.vel)
+      .multiplyScalar(0.68 + this.rand() * 0.32)
+      .add(
+        new V(
+          q.side * 0.22 + this.rand() * 0.4 - 0.2,
+          this.rand() * 0.27,
+          this.rand() * 0.34 - 0.17,
+        ).multiplyScalar(Math.min(power, 100)),
+      );
+    q.spin
+      .set(this.rand() - 0.5, this.rand() - 0.5, this.rand() - 0.5)
+      .multiplyScalar(Math.min(9, power * 0.14));
+    for (const child of this.parts)
+      if (this.parts[child.parent] === q) this.detach(child, power * 0.76);
+  }
+  hit(q: Part, power: number, wet = false) {
+    if (q.loose) return;
+    const tough =
+      (q.kind === "gear"
+        ? 10
+        : q.kind === "core"
+          ? 49
+          : q.kind === "wing"
+            ? 19
+            : 26) *
+      (1 + this.p.r * 0.05);
+    q.hp -= Math.pow(power / tough, 1.45);
+    q.mesh.material.color.setScalar(Math.max(0.22, q.hp));
+    if (wet) {
+      this.water = true;
+      this.emit(q.mesh.position, "water", 45, 45);
+    } else if (
+      (q.kind === "engine" || q.kind === "wing" || power > 42) &&
+      this.fuel > 0
+    ) {
+      q.heat = power > 26 ? 2 : 1;
+      if (q.heat === 2) {
+        this.emit(q.mesh.position, "fire", 24, 32);
+        this.burst = Math.max(this.burst, 0.48);
+      }
+    }
+    if (q.hp <= 0) {
+      this.impact ||= this.time || dt;
+      this.detach(q, power);
+      if (power > 33 && q.parent >= 0) {
+        const parent = this.parts[q.parent];
+        if (!parent.loose) this.hit(parent, power * 0.59, wet);
+      }
+    }
+  }
+  step(keys: string[], mx = 0, my = 0) {
+    const down = (k: string) => Number(keys.includes(k)),
+      p = this.p;
+    this.time += dt;
+    this.burst = Math.max(0, this.burst - dt);
+    this.throttle = clamp(
+      this.throttle + (down("w") - down("s")) * dt * 0.46,
+      0,
+      1,
+    );
+    this.brake = !!down("b");
+    const live = (k: string) =>
+      this.parts.filter((q) => q.kind === k && !q.loose);
+    const wings = live("wing"),
+      asym = wings.reduce((a, q) => a + q.side, 0);
+    const rate =
+      clamp(28 / p.l, 0.53, 1.7) * (p.type === "Military" ? 1.48 : 1);
+    const speed = Math.hypot(this.vel.x, this.vel.z),
+      vs = p.stall * (this.flaps ? 0.81 : 1);
+    this.stall = speed < vs && !this.ground;
+    const elevator = clamp(down("arrowdown") - down("arrowup") + my);
+    this.pitch = clamp(
+      this.pitch +
+        dt *
+          ((rate * 0.52 * elevator * live("stabilizer").length) / 2 -
+            (this.stall ? 0.28 : 0) -
+            (this.ground && !elevator ? this.pitch * 6 : 0)),
+      -1.4,
+      1.4,
+    );
+    this.roll +=
+      dt *
+      ((down("arrowleft") - down("arrowright") - mx) * rate * 1.08 +
+        asym * 0.42 -
+        this.roll * (this.ground ? 4 : 0.32));
+    this.yaw +=
+      dt *
+      ((down("q") - down("e")) * 0.37 * rate * live("fin").length +
+        Math.sin(this.roll) * 0.52);
+    const rot = new T.Quaternion().setFromEuler(
+      new T.Euler(this.pitch, this.yaw, this.roll, "YXZ"),
+    );
+    const thrust =
+      ((this.throttle * live("engine").length) / p.n) * (this.fuel > 0 ? 1 : 0);
+    const drag =
+      (speed / p.max) ** 2 *
+        (1 + (this.gear ? 0.7 : 0) + (this.flaps ? 0.9 : 0)) +
+      (this.brake ? (this.ground ? 2.9 : 1) : 0);
+    const next = Math.max(
+      0,
+      speed +
+        dt *
+          ((thrust - drag) * (p.type === "Military" ? 26 : 10) -
+            9.81 * Math.sin(this.pitch) -
+            (this.ground ? 1.2 : 0)),
+    );
+    this.vel.x = -Math.sin(this.yaw) * next;
+    this.vel.z = -Math.cos(this.yaw) * next;
+    const lift =
+      (clamp((speed / vs) ** 2, 0, 1) * Math.cos(this.roll) * wings.length) / 6;
+    this.vel.y +=
+      dt *
+      ((Math.sin(this.pitch) * speed - this.vel.y) * 1.95 * Math.max(0, lift) -
+        9.81 * (1 - lift));
+    this.pos.addScaledVector(this.vel, dt);
+    const floor = height(this.map, this.pos.x, this.pos.z);
+    this.ground = false;
+    const near = this.env.objects.filter(
+      (o) =>
+        !o.broken &&
+        Math.abs(o.center.x - this.pos.x) < o.size.x / 2 + p.w + 170 &&
+        Math.abs(o.center.z - this.pos.z) < o.size.z / 2 + p.l + 170,
+    );
+    let support = floor;
+    for (const o of near)
+      if (
+        o.ramp &&
+        Math.abs(this.pos.x - o.center.x) < o.size.x / 2 &&
+        Math.abs(this.pos.z - o.center.z) < o.size.z / 2
+      )
+        support = o.size.y * (0.5 + (o.center.z - this.pos.z) / o.size.z);
+    const wet = this.map === 3 && floor === 0;
+    if (
+      !wet &&
+      live("gear").length === 3 &&
+      this.gear &&
+      this.pos.y <= support + p.r * 2.7 &&
+      this.vel.y >= -5 &&
+      this.vel.y <= 0.05 &&
+      Math.abs(this.roll) < 0.13 &&
+      this.pitch > -0.09
+    ) {
+      this.pos.y = support + p.r * 2.7;
+      this.vel.y = support > floor ? speed * 0.31 : 0;
+      this.ground = true;
+    }
+    for (const q of this.parts) {
+      if (q.loose) continue;
+      q.mesh.visible = q.kind !== "gear" || this.gear;
+      q.mesh.position.copy(q.home).applyQuaternion(rot).add(this.pos);
+      q.mesh.quaternion.copy(rot);
+      if (q.kind === "wing") {
+        const bend =
+          q.side *
+          ((1 - q.hp) * 0.72 +
+            (this.flaps ? 0.048 : 0) +
+            0.024 * clamp(speed / p.max, 0, 1));
+        const arm = new V((q.side * p.w) / 12, 0, 0);
+        q.mesh.position.add(
+          arm
+            .clone()
+            .applyAxisAngle(new V(0, 0, 1), bend)
+            .sub(arm)
+            .applyQuaternion(rot),
+        );
+        q.mesh.rotateZ(bend);
+      }
+    }
+    for (const q of this.parts) {
+      const m = q.mesh,
+        x = m.position;
+      if (!m.visible) continue;
+      const h = height(this.map, x.x, x.z),
+        water = this.map === 3 && h === 0;
+      if (q.loose) {
+        q.vel.y -= dt * 9.81;
+        x.addScaledVector(q.vel, dt);
+        m.rotateX(q.spin.x * dt);
+        m.rotateY(q.spin.y * dt);
+        m.rotateZ(q.spin.z * dt);
+        if (x.y < h + q.radius) {
+          if (water) {
+            q.heat = 0;
+            q.vel.multiplyScalar(0.94);
+            if (x.y < -2 * p.r) m.visible = false;
+          } else {
+            x.y = h + q.radius;
+            q.vel.y = Math.abs(q.vel.y) * 0.28;
+            q.vel.multiplyScalar(0.983);
+            q.spin.multiplyScalar(0.954);
+          }
+        }
+      } else if (
+        x.y - q.radius <= h + 0.04 &&
+        !(this.ground && q.kind === "gear")
+      ) {
+        const force =
+          Math.max(0, -this.vel.y) +
+          speed * (water ? 0.52 : q.kind === "gear" ? 0.07 : 0.27);
+        if (force > 2) this.hit(q, force, water);
+        if (q.kind === "core") {
+          this.pos.y = h + q.radius;
+          this.vel.y *= -0.21;
+          this.vel.multiplyScalar(0.82);
+        }
+      }
+      for (const o of near) {
+        if (
+          o.broken ||
+          o.ramp ||
+          x.y > o.center.y + o.size.y / 2 + q.radius ||
+          x.y < o.center.y - o.size.y / 2 - q.radius ||
+          Math.abs(x.z - o.center.z) > o.size.z / 2 + q.radius ||
+          Math.abs(x.x - o.center.x) > o.size.x / 2 + q.radius
+        )
+          continue;
+        const v = q.loose ? q.vel : this.vel;
+        const depths = [
+          o.size.x / 2 + q.radius - Math.abs(x.x - o.center.x),
+          o.size.y / 2 + q.radius - Math.abs(x.y - o.center.y),
+          o.size.z / 2 + q.radius - Math.abs(x.z - o.center.z),
+        ];
+        const axis = depths.indexOf(Math.min(...depths));
+        const force = Math.abs(v.getComponent(axis)) + 0.085 * v.length();
+        if (force < 3) continue;
+        if (!q.loose) this.hit(q, force * (o.mesh ? 0.91 : 0.19));
+        if (o.mesh && force > 26 && this.map !== 0) {
+          o.broken = true;
+          o.mesh.visible = false;
+          this.destroyed++;
+          for (let j = 0; j < 95; j++)
+            this.emit(
+              new V(
+                o.center.x + (this.rand() - 0.5) * o.size.x,
+                this.rand() * o.size.y,
+                o.center.z + (this.rand() - 0.5) * o.size.z,
+              ),
+              "rubble",
+              1,
+              37,
+            );
+        }
+        if (q.loose) {
+          q.vel.multiplyScalar(0.6);
+          q.vel.setComponent(axis, q.vel.getComponent(axis) * -0.55);
+        } else this.vel.multiplyScalar(0.94);
+      }
+      if (q.heat && this.fuel > 0) {
+        this.fuel -= dt * 0.004 * q.heat;
+        if (this.rand() < 0.34)
+          this.emit(x, q.heat === 1 ? "leak" : "smoke", 1, 4);
+        if (q.heat === 2 && this.rand() < 0.46) this.emit(x, "fire", 1, 6);
+      }
+    }
+    // Resolve closing contacts between separated pieces with a low restitution impulse.
+    for (let i = 0; i < this.parts.length; i++) {
+      const a = this.parts[i];
+      if (!a.loose || !a.mesh.visible) continue;
+      for (let j = 0; j < i; j++) {
+        const b = this.parts[j];
+        if (!b.loose || !b.mesh.visible) continue;
+        const n = a.mesh.position.clone().sub(b.mesh.position),
+          d = n.length();
+        if (!d || d > a.radius + b.radius) continue;
+        n.divideScalar(d);
+        const closing = a.vel.clone().sub(b.vel).dot(n);
+        if (closing >= 0) continue;
+        const share = b.radius ** 2 / (a.radius ** 2 + b.radius ** 2);
+        a.vel.addScaledVector(n, -1.24 * closing * share);
+        b.vel.addScaledVector(n, 1.24 * closing * (1 - share));
+      }
+    }
+    if (this.parts[0].loose) {
+      this.pos.copy(this.parts[0].mesh.position);
+      this.vel.copy(this.parts[0].vel);
+    }
+    for (const a of this.particles) {
+      a.age += dt;
+      a.pos.addScaledVector(a.v, dt);
+      if (a.type === "water" || a.type === "rubble") a.v.y -= dt * 24;
+    }
+    this.particles = this.particles.filter((a) => a.age < a.life);
+  }
+}

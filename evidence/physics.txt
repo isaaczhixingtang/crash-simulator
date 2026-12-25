@@ -1,0 +1,20 @@
+
+> crash-simulator@0.0.0 test
+> tsx --test scripts/physics.test.ts
+
+✔ 22 unique aircraft launch level with correct engine and gear counts, then climb (517.691167ms)
+✔ stall, flaps, yaw, roll, mouse steering, throttle and brakes (27.839334ms)
+✔ gear absorbs gentle touchdown and allows rotation (32.568958ms)
+✔ glance bends one wing and leaks fuel, stronger strike severs the joint and rolls aircraft (29.37925ms)
+✔ high energy dive fragments hull, ignites fuel and reproduces trajectories after reset (46.198667ms)
+✔ city breaks into rubble, reset restores buildings (190.294667ms)
+✔ forest valley terrain and water impact without ignition (421.105125ms)
+✔ ramp launches gear and sandbox barriers break (42.542625ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1685.768875
