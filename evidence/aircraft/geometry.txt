@@ -1,0 +1,4 @@
+22 aircraft, 434 parts. Part order, kind, side, parent, pivot and collision radius match main exactly. All render attributes are finite.
+(node:92449) [THREE_CJS_DEPRECATED] DeprecationWarning: `require("three")` is deprecated and will be removed.
+Replace `const THREE = require("three")` with `import * as THREE from "three"`.
+(Use `node --trace-deprecation ...` to show where the warning was created)
