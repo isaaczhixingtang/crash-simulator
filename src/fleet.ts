@@ -176,6 +176,9 @@ export function model(p: Plane) {
     parent: number;
     side: number;
     radius: number;
+    size: T.Vector3;
+    intact: T.BufferGeometry;
+    cohesion: number;
     hp: number;
     vel: T.Vector3;
     spin: T.Vector3;
@@ -187,6 +190,8 @@ export function model(p: Plane) {
     const [x, y, z, radius] = aircraftCollision[id][parts.length];
     const home = new V(x, y, z);
     const mesh = batch(group, true);
+    mesh.geometry.computeBoundingBox();
+    const size = mesh.geometry.boundingBox!.getSize(new V());
     mesh.geometry.translate(-x, -y, -z);
     mesh.position.copy(home);
     parts.push({
@@ -196,6 +201,9 @@ export function model(p: Plane) {
       parent,
       side,
       radius,
+      size,
+      intact: mesh.geometry,
+      cohesion: 0,
       hp: 1,
       vel: new V(),
       spin: new V(),

@@ -248,3 +248,67 @@ test("fires burn through their target and leave the other systems intact", () =>
     assert.equal(s.runningEngines, event === "Engine fire" ? 1 : 2);
   }
 });
+
+test("a severed wing keeps creased skin and sheds chips until a hard second impact", () => {
+  const s = fresh();
+  const wing = s.target("Wing break")!;
+  const original = wing.mesh.geometry;
+  s.trigger("Wing break");
+  assert(wing.loose && wing.mesh.visible && wing.cohesion > 0);
+  assert(
+    wing.mesh.geometry.attributes.position.count >
+      original.attributes.position.count,
+  );
+  const chips = s.fragments.pieces.length;
+  assert(chips > 0);
+  wing.mesh.position.y = wing.radius;
+  wing.vel.set(0, -50, 0);
+  s.step([]);
+  assert(!wing.mesh.visible && s.fragments.pieces.length > chips);
+  s.reset();
+  assert.equal(wing.mesh.geometry, original);
+  assert(wing.mesh.visible && !wing.loose && !s.fragments.pieces.length);
+});
+
+test("broadside pressure brakes a wing and can tear it apart while edge-on flight preserves it", () => {
+  const s = fresh();
+  function fly(angle: number) {
+    s.reset();
+    const wing = s.target("Wing break")!;
+    s.trigger("Wing break");
+    wing.mesh.rotation.set(angle, 0, 0);
+    wing.spin.set(0, 0, 0);
+    wing.vel.set(0, 0, -260);
+    advance(s, 30);
+    return { speed: wing.vel.length(), visible: wing.mesh.visible };
+  }
+  const edge = fly(0),
+    broad = fly(Math.PI / 2);
+  assert(edge.visible && !broad.visible);
+  assert(broad.speed < edge.speed);
+  assert.deepEqual(fly(Math.PI / 2), broad);
+});
+
+test("a moderate fuselage strike leaves recognizable wreckage while a fast normal impact pulverizes it", () => {
+  const s = fresh();
+  const hull = s.parts[2];
+  s.hit(hull, 40);
+  assert(hull.loose && hull.mesh.visible);
+  advance(s, 10);
+  assert(hull.mesh.visible);
+  s.reset();
+  s.hit(hull, 40, false, s.vel.clone().normalize().negate());
+  assert(hull.loose && !hull.mesh.visible);
+});
+
+test("a hard runway crash leaves a mix of fractured sections and scattered debris", () => {
+  const s = fresh();
+  s.gear = true;
+  s.pos.y = s.p.r * 2.7 + 0.01;
+  s.vel.y = -55;
+  advance(s, 450);
+  const wreckage = s.parts.filter((q) => q.loose && q.kind !== "gear");
+  assert(wreckage.some((q) => q.mesh.visible && q.cohesion > 0));
+  assert(wreckage.some((q) => !q.mesh.visible));
+  assert(s.fragments.pieces.some((piece) => piece.asleep));
+});
