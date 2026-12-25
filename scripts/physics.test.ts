@@ -140,7 +140,7 @@ test("touchdown loads distinguish safe landing, nose gear collapse and full brea
     ["gear"],
   );
   assert(land(80) > moderate * 10);
-  assert(s.parts[0].loose && s.parts.every((q) => !q.mesh.visible));
+  assert(s.parts.every((q) => q.loose) && s.assemblies.size > 0);
   assert(s.fragments.pieces.every((q) => q.size.x < s.p.r));
 });
 
@@ -255,10 +255,10 @@ test("a severed wing keeps creased skin and sheds chips until a hard second impa
   const original = wing.mesh.geometry;
   s.trigger("Wing break");
   assert(wing.loose && wing.mesh.visible && wing.cohesion > 0);
-  assert(
-    wing.mesh.geometry.attributes.position.count >
-      original.attributes.position.count,
-  );
+  assert(wing.mesh.geometry.attributes.position.count > original.index!.count);
+  const skin = wing.mesh.geometry.attributes;
+  assert.equal(skin.surfaceFinish.count, skin.position.count);
+  assert(skin.position.array.every(Number.isFinite));
   const chips = s.fragments.pieces.length;
   assert(chips > 0);
   wing.mesh.position.y = wing.radius;
@@ -311,4 +311,33 @@ test("a hard runway crash leaves a mix of fractured sections and scattered debri
   assert(wreckage.some((q) => q.mesh.visible && q.cohesion > 0));
   assert(wreckage.some((q) => !q.mesh.visible));
   assert(s.fragments.pieces.some((piece) => piece.asleep));
+});
+
+test("a nose-first dive leaves connected wing and tail assemblies through rollout and replay", () => {
+  const s = fresh();
+  function crash() {
+    advance(s, 108, ["arrowup"]);
+    advance(s, 340);
+    const groups = [...s.assemblies];
+    assert(
+      groups.some(
+        ([root, parts]) =>
+          root.kind === "wing" && parts.some((q) => q.kind === "wing"),
+      ),
+    );
+    assert(groups.some(([, parts]) => parts.some((q) => q.kind === "fin")));
+    for (const [root, parts] of groups) {
+      assert(root.mesh.visible);
+      for (const part of parts) {
+        assert(part.mesh.visible && part.loose);
+        const separation = part.mesh.position.distanceTo(root.mesh.position);
+        assert(Math.abs(separation - part.home.distanceTo(root.home)) < 1e-6);
+      }
+    }
+    return s.parts.map((q) => q.mesh.position.toArray());
+  }
+  const first = crash();
+  s.reset();
+  assert(!s.assemblies.size && !s.carried.size);
+  assert.deepEqual(crash(), first);
 });

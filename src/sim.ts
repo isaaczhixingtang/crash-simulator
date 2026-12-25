@@ -43,6 +43,9 @@ export class Sim {
   fx = plume();
   fragments = new Fragments();
   crashStart = 0;
+  // Connected pieces use the lead part's local frame until the next failure.
+  assemblies = new Map<Part, Part[]>();
+  carried = new Set<Part>();
   events = new Set<Emergency>();
   failed = new Set<Part>();
   get runningEngines() {
@@ -147,6 +150,8 @@ export class Sim {
     this.vel.set(0, 0, -this.p.stall * 1.72);
     this.events.clear();
     this.failed.clear();
+    this.assemblies.clear();
+    this.carried.clear();
     this.fragments.clear();
     this.crashStart = 0;
     this.rubble.count = 0;
@@ -214,6 +219,9 @@ export class Sim {
       obj.rotation.set(j + t * 3, j * 7, t * 6);
       obj.scale.setScalar(
         size *
+          (this.parts[0].loose && (type === "fire" || type === "smoke")
+            ? 0.48
+            : 1) *
           (type === "smoke"
             ? 1 + 1.9 * t
             : type === "fire"
@@ -258,10 +266,23 @@ export class Sim {
     this.fragments.scatter(q.mesh, velocity, normal, power, this.p.r, () =>
       this.rand(),
     );
+    for (const member of this.assemblies.get(q) ?? []) {
+      this.carried.delete(member);
+      member.vel.copy(q.vel);
+      member.spin.copy(q.spin);
+    }
+    this.assemblies.delete(q);
     q.mesh.visible = false;
     q.cohesion = 0;
   }
-  detach(q: Part, power: number, normal = up, burnedThrough = false) {
+  detach(
+    q: Part,
+    power: number,
+    normal = up,
+    burnedThrough = false,
+    transmission = 1,
+    leader?: Part,
+  ) {
     if (q.loose) return;
     q.loose = true;
     q.hp = 0;
@@ -280,10 +301,32 @@ export class Sim {
       .multiplyScalar(Math.min(9, power * 0.14));
     if (q.kind === "core") this.crashStart = this.fragments.pieces.length;
     // A failed joint can release a section before its skin tears apart.
-    // Preserve the normal impact speed even when damage travelled through several joints.
+    // Shock dissipates through successive joints, sparing remote panels.
     const closing = Math.max(0, -this.vel.dot(normal));
-    const stress = Math.max(power, closing) + this.vel.length() * 0.045;
-    const strength = q.kind === "core" ? 76 : q.kind === "wing" ? 56 : 65;
+    // Low-hanging nacelles can strike the runway in the same step as the gear.
+    const pos = q.mesh.position;
+    const groundStrike =
+      normal.y > 0.9 &&
+      pos.y - q.radius <= height(this.map, pos.x, pos.z) + closing * dt;
+    const stress =
+      Math.max(power, closing * (groundStrike ? 1 : transmission)) +
+      this.vel.length() * 0.045;
+    const strength =
+      q.kind === "core"
+        ? 82
+        : q.kind === "wing"
+          ? 72
+          : q.kind === "engine"
+            ? 54
+            : 76;
+    const parent = this.parts[q.parent];
+    const connected =
+      leader &&
+      stress < strength * 0.88 &&
+      ((parent.kind === "wing" && q.kind === "wing") ||
+        (parent.kind === "hull" && (q.kind === "tail" || q.kind === "nose")) ||
+        (parent.kind === "tail" &&
+          (q.kind === "fin" || q.kind === "stabilizer")));
     if (
       !burnedThrough &&
       q.mesh.visible &&
@@ -291,24 +334,53 @@ export class Sim {
       stress < strength
     ) {
       const damage = stress / strength;
-      q.cohesion = 1 - 0.7 * damage;
-      this.fragments.scatter(
-        q.mesh,
-        this.vel,
-        normal,
-        power,
-        this.p.r,
-        () => this.rand(),
-        0.16,
-      );
-      buckle(q, damage);
-      q.spin.multiplyScalar(0.48);
-      if (closing > 0)
-        q.vel.addScaledVector(normal, -1.15 * Math.min(0, q.vel.dot(normal)));
+      q.cohesion = 1 - 0.52 * damage;
+      if (connected && leader) {
+        const members = this.assemblies.get(leader) ?? [];
+        members.push(q);
+        this.assemblies.set(leader, members);
+        this.carried.add(q);
+        q.mesh.material.color.setScalar(0.91);
+        this.poseMember(leader, q);
+      } else {
+        this.fragments.scatter(
+          q.mesh,
+          this.vel,
+          normal,
+          power,
+          this.p.r,
+          () => this.rand(),
+          0.16,
+        );
+        buckle(q, damage);
+        q.spin.multiplyScalar(0.38);
+        if (closing > 0) {
+          // Plastic deformation and ground friction absorb forward momentum.
+          q.vel.addScaledVector(normal, -1.12 * Math.min(0, q.vel.dot(normal)));
+          q.vel.multiplyScalar(1 / (1 + closing * 0.045));
+        }
+      }
     } else this.shatter(q, power, normal, this.vel);
     for (const child of this.parts)
       if (this.parts[child.parent] === q)
-        this.detach(child, power * 0.9, normal);
+        this.detach(
+          child,
+          power * 0.68,
+          normal,
+          false,
+          transmission * 0.65,
+          q.mesh.visible ? (connected ? leader : q) : undefined,
+        );
+  }
+  poseMember(leader: Part, member: Part) {
+    member.mesh.quaternion.copy(leader.mesh.quaternion);
+    member.mesh.position
+      .copy(member.home)
+      .sub(leader.home)
+      .applyQuaternion(leader.mesh.quaternion)
+      .add(leader.mesh.position);
+    member.vel.copy(leader.vel);
+    member.spin.copy(leader.spin);
   }
   hit(q: Part, power: number, wet = false, normal = up) {
     if (q.loose) return;
@@ -488,6 +560,7 @@ export class Sim {
     for (const q of this.parts) {
       const m = q.mesh,
         x = m.position;
+      if (this.carried.has(q)) continue;
       // Keep a ballistic reference for the camera and burning fuel after breakup.
       if (!m.visible && !(q.loose && (q.kind === "core" || q.heat))) continue;
       const h = height(this.map, x.x, x.z),
@@ -508,11 +581,16 @@ export class Sim {
           const localUp = up
             .clone()
             .applyQuaternion(m.quaternion.clone().invert());
-          clearance =
-            (Math.abs(localUp.x) * q.size.x +
-              Math.abs(localUp.y) * q.size.y +
-              Math.abs(localUp.z) * q.size.z) /
+          const support = (part: Part) =>
+            (Math.abs(localUp.x) * part.size.x +
+              Math.abs(localUp.y) * part.size.y +
+              Math.abs(localUp.z) * part.size.z) /
             2;
+          clearance = support(q);
+          for (const member of this.assemblies.get(q) ?? []) {
+            const offset = member.home.clone().sub(q.home).dot(localUp);
+            clearance = Math.max(clearance, support(member) - offset);
+          }
         }
         if (x.y < h + clearance) {
           if (m.visible && -q.vel.y > (water ? 45 : 32) * q.cohesion)
@@ -609,6 +687,12 @@ export class Sim {
         if (this.rand() < 0.34)
           this.emit(x, q.heat === 1 ? "leak" : "smoke", 1, 4);
         if (q.heat === 2 && this.rand() < 0.46) this.emit(x, "fire", 1, 6);
+      }
+    }
+    for (const [leader, members] of this.assemblies) {
+      for (const member of members) {
+        this.poseMember(leader, member);
+        member.mesh.visible = leader.mesh.visible;
       }
     }
     this.fragments.step(this.map, dt);

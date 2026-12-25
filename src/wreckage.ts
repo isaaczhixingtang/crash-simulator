@@ -10,9 +10,10 @@ export function buckle(q: Part, damage: number) {
   const span = surface(q) ? (q.kind === "fin" ? 1 : 0) : 2;
   const depth = span === 1 ? 0 : 1;
   const width = q.size.getComponent(span);
-  const { position, color, normal } = q.intact.attributes;
+  const { position, color, normal, surfaceFinish } = q.intact.attributes;
   const positions: number[] = [],
     colors: number[] = [],
+    finishes: number[] = [],
     normals: number[] = [];
   const lip = width * (0.012 + damage * 0.018);
   const axis = new T.Vector3().setComponent(3 - span - depth, 1);
@@ -26,6 +27,7 @@ export function buckle(q: Part, damage: number) {
     return {
       p,
       d,
+      finish: new T.Vector2(surfaceFinish.getX(i), surfaceFinish.getY(i)),
       n: new T.Vector3().fromBufferAttribute(normal, i),
       c: new T.Vector3().fromBufferAttribute(color, i),
     };
@@ -41,6 +43,7 @@ export function buckle(q: Part, damage: number) {
         const t = (edge - a.d) / (b.d - a.d);
         out.push({
           d: edge,
+          finish: a.finish.clone().lerp(b.finish, t),
           p: a.p.clone().lerp(b.p, t),
           n: a.n.clone().lerp(b.n, t).normalize(),
           c: a.c.clone().lerp(b.c, t),
@@ -51,7 +54,7 @@ export function buckle(q: Part, damage: number) {
   }
   function emit(poly: Vertex[], torn: boolean) {
     for (let j = 2; j < poly.length; j++) {
-      for (const { p, n, c, d } of [poly[0], poly[j - 1], poly[j]]) {
+      for (const { p, n, c, d, finish } of [poly[0], poly[j - 1], poly[j]]) {
         const angle = (0.13 + damage * 0.25) * (q.side || 1);
         const v = p.clone();
         v.setComponent(
@@ -68,13 +71,17 @@ export function buckle(q: Part, damage: number) {
             ? n.clone().applyAxisAngle(axis, span === 0 ? angle : -angle)
             : n;
         normals.push(dir.x, dir.y, dir.z);
+        finishes.push(finish.x, finish.y);
         if (torn) colors.push(0.033, 0.041, 0.055);
         else colors.push(c.x, c.y, c.z);
       }
     }
   }
-  for (let i = 0; i < position.count; i += 3) {
-    const tri = [vertex(i), vertex(i + 1), vertex(i + 2)];
+  const index = q.intact.index;
+  const vertices = Array.from({ length: position.count }, (_, i) => vertex(i));
+  const corner = (i: number) => vertices[index ? index.getX(i) : i];
+  for (let i = 0; i < (index?.count ?? position.count); i += 3) {
+    const tri = [corner(i), corner(i + 1), corner(i + 2)];
     if (tri.every((v) => v.d > lip) || tri.every((v) => v.d < -lip)) {
       emit(tri, false);
       continue;
@@ -88,6 +95,7 @@ export function buckle(q: Part, damage: number) {
   g.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
   g.setAttribute("normal", new T.Float32BufferAttribute(normals, 3));
   g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  g.setAttribute("surfaceFinish", new T.Float32BufferAttribute(finishes, 2));
   q.intact.dispose();
   q.mesh.geometry = g;
   q.mesh.material.color.setScalar(0.83 - 0.28 * damage);
@@ -114,5 +122,5 @@ export function airflow(q: Part, dt: number) {
     .multiplyScalar(1 / (1 + dt * speed * 0.00085));
   q.vel.copy(local.applyQuaternion(rot));
   q.spin.multiplyScalar(1 / (1 + dt * speed * (plate ? 0.012 : 0.006)));
-  q.cohesion -= dt * Math.max(0, load / (plate ? 11500 : 19000) - 0.65);
+  q.cohesion -= dt * Math.max(0, load / (plate ? 9000 : 19000) - 0.65);
 }
