@@ -1,0 +1,7 @@
+Fleet browser decoded all 22 refreshed 560 × 280 thumbnails.
+Commercial / Boeing 747-400 — selection, flight, gear and flaps passed.
+Wing break reduced airframe health, replay reproduced the emergency and restart restored full health.
+Military / F-22 Raptor — selection, flight, gear and flaps passed.
+Cargo / Antonov An-225 — selection, flight, gear and flaps passed.
+Private / Cessna 172 — selection, flight, gear and flaps passed.
+No browser console errors or uncaught page errors.
