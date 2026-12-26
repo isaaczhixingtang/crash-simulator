@@ -120,7 +120,7 @@ export function markings(
       disc(c.id === 12 || c.id === 31 ? accent : base, 119);
       ctx.fillStyle = primary;
       ctx.font = "italic bold 100px Arial";
-      ctx.fillText(code, 192, 192, 213);
+      ctx.fillText(title === "Pan Am" ? "PAN AM" : code, 192, 192, 213);
     }
   }
   const map = new T.CanvasTexture(canvas);

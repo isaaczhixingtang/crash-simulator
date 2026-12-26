@@ -10,11 +10,12 @@ export function groundCorrection(
   position: T.Vector3,
   rotation: T.Quaternion,
   scale = new T.Vector3(1, 1, 1),
+  stride = 1,
 ) {
   const vertices = geometry.attributes.position;
   const point = new T.Vector3();
   let correction = -Infinity;
-  for (let i = 0; i < vertices.count; i++) {
+  for (let i = 0; i < vertices.count; i += stride) {
     point
       .fromBufferAttribute(vertices, i)
       .multiply(scale)

@@ -37,7 +37,7 @@ Choose **Change History** in the hangar. Search the 38 flights by year, location
 - For water, keep the gear up and line up between the orange markers. Tap ↓ near 25 ft to raise the nose. Keep the wings level and descend at no more than 4.8 m/s. Space slows the simulation for fine adjustments.
 - R restarts the departure. Esc returns to the catalog. Results offer retry, replay reconstruction, catalog and home. Free-flight emergency selection and input replay stay in free flight.
 
-The films are short interpretations of the historical accounts. Takeover is a fictional recovery scenario with a compressed route, simplified weather and, in some cases, less severe damage. Airport layouts, terrain, buildings and operator paint are procedural approximations. See the [scenario register and sources](evidence/history/scenarios.md) and [gameplay recording](evidence/history/flow.mp4).
+The films show the historical outcome before takeover, including impact and the immediate aftermath for crashes. The simulator animates aircraft damage and debris. Impact locations and breakup sequences are illustrative. Takeover is a fictional recovery scenario with a compressed route, simplified weather and, in some cases, less severe damage. Airport layouts, terrain, buildings and operator paint are procedural approximations. See the [scenario register and sources](evidence/history/scenarios.md) and [gameplay recording](evidence/history/flow.mp4).
 
 ## Implementation and limits
 

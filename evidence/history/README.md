@@ -2,7 +2,9 @@
 
 [Gameplay video](flow.mp4) · [38 scenarios and sources](scenarios.md) · [Test output](verification.txt) · [Browser checks](browser.txt)
 
-The silent recording shows the Ethiopian Airlines 302 climb and trim malfunction, then the KLM 4805 reconstruction, automatic runway takeover, acceleration, rejected takeoff and return home. Playback is accelerated to about 1.8×.
+The silent recording shows both historical outcomes before control passes to the player. Ethiopian Airlines 302 strikes terrain, then the player takes over in the climb. KLM 4805 collides with Pan Am 1736, then the player rejects the takeoff and returns home. Playback is accelerated to about 1.4×. The animations are illustrative and the breakup physics are approximate.
+
+[Terrain impact](terrain-impact.png) · [Runway collision](collision.png) · [Aftermath](aftermath.png)
 
 | Selection and reconstruction | Player control |
 |---|---|

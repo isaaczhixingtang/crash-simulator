@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import ffmpeg from "@ffmpeg-installer/ffmpeg";
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
-const out = "evidence/history/";
+const out = process.env.CAPTURE_DIR ?? "evidence/history/";
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({
   channel: "chrome",
@@ -42,7 +42,10 @@ try {
   await select("Ethiopian Airlines");
   await wait(2600);
   await shot("reconstruction");
-  await click("Skip to flight");
+  await page.locator('.movie[data-contact="true"]').waitFor({ timeout: 60000 });
+  await wait(750);
+  await shot("terrain-impact");
+  await page.locator(".mission").waitFor({ timeout: 30000 });
   await wait(750);
   await shot("climb");
   await page.getByText(/Nose-down trim pulses/).waitFor();
@@ -50,6 +53,11 @@ try {
   await shot("emergency");
   await click("Change History");
   await select("KLM");
+  await page.locator('.movie[data-contact="true"]').waitFor({ timeout: 60000 });
+  await wait(440);
+  await shot("collision");
+  await wait(580);
+  await shot("aftermath");
   await page.locator(".mission").waitFor({ timeout: 65000 });
   await wait(700);
   await shot("before-takeoff");
@@ -83,7 +91,7 @@ try {
     "-i",
     await video.path(),
     "-vf",
-    "setpts=0.55*PTS",
+    "setpts=0.72*PTS",
     "-c:v",
     "libx264",
     "-pix_fmt",

@@ -1,5 +1,5 @@
 import * as T from "three";
-import { builder, batch } from "./fleet";
+import { builder, batch, model, fleet } from "./fleet";
 import type { Case } from "./history";
 
 export function waterAt(c: Case, x: number, z: number) {
@@ -181,14 +181,17 @@ export function scenery(
       box(0xffffff, side * 29, 0.09, center, 0.5, 0.02, 3200);
   }
   if (c.hazard === "incursion") {
-    const z = -c.dangerAt;
-    box(0xe7ecf0, 0, 7, z, 69, 6, 6);
-    box(0x245582, 0, 7, z, 68, 1.2, 6.3);
-    box(0xbac5cd, 0, 5, z, 12, 1, 60);
-    box(0xf8fafb, -28, 14, z, 10, 16, 1.4);
-    box(0x275198, -28, 16, z, 8, 8, 1.6);
-    for (const offset of [-20, -10, 10, 20])
-      box(0x677884, 4, 3, z + offset, 6, 3, 3);
+    const traffic = new T.Group();
+    for (const q of model(fleet[2], {
+      ...c,
+      flight: "Pan Am 1736",
+      paint: [0xffffff, 0x177ac0, 0x5490d1],
+    })) {
+      traffic.add(q.mesh);
+    }
+    traffic.position.set(0, fleet[2].r * 2.7, -c.dangerAt);
+    traffic.rotation.y = -1.05;
+    root.add(traffic);
   }
   if (c.hazard === "fire") box(0xb5b5b5, 0, 0.14, -c.dangerAt, 3, 0.1, 0.5);
   if (!c.water) {

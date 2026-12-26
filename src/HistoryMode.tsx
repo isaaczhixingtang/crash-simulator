@@ -10,7 +10,7 @@ import {
   Waves,
 } from "lucide-react";
 import { cases, mission } from "./history";
-import { duration, shotLength } from "./reconstruction";
+import { duration, shotLength, impactAt } from "./reconstruction";
 import { fleet } from "./fleet";
 import type { engine } from "./game";
 import "./History.css";
@@ -164,7 +164,7 @@ export function HistoryMode({ g }: { g: ReturnType<typeof engine> }) {
   if (g.film >= 0) {
     const scene = Math.floor(g.film / shotLength);
     return (
-      <div className="movie">
+      <div className="movie" data-contact={g.film >= impactAt}>
         <div className="filmBar">
           {back}
           <div className="label">Reconstruction　/　{c.date}</div>

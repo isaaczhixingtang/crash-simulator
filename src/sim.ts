@@ -324,6 +324,7 @@ export class Sim {
     this.rubble.frustumCulled = false;
     this.reset();
   }
+  filmFrame = -1;
   holdTime = 0;
   emergencyActive = false;
   touchdown = 0;
@@ -331,6 +332,7 @@ export class Sim {
     return (this.seed = (this.seed * 16807) % 2147483647) / 2147483647;
   }
   reset() {
+    this.filmFrame = -1;
     this.holdTime = 0;
     this.touchdown = 0;
     this.clearEncounter();
@@ -956,7 +958,8 @@ export class Sim {
       // Keep a ballistic reference for the camera and burning fuel after breakup.
       if (!m.visible && !(q.loose && (q.kind === "core" || q.heat))) continue;
       const h = height(this.map, x.x, x.z),
-        water = this.map === 3 && h === 0;
+        water =
+          (this.map === 3 && h === 0) || (this.filmFrame >= 0 && this.water);
       if (q.loose) {
         if (m.visible) {
           airflow(q, dt);
@@ -982,11 +985,15 @@ export class Sim {
           );
           correction = -Infinity;
           if (x.y < h + reach * 2 + 5) {
+            // A film can advance many physics ticks per render on a wide shot.
+            const stride = this.filmFrame >= 0 ? 32 : 1;
             correction = groundCorrection(
               this.map,
               m.geometry,
               x,
               m.quaternion,
+              undefined,
+              stride,
             );
             for (const member of members) {
               const memberPosition = member.home
@@ -1001,6 +1008,8 @@ export class Sim {
                   member.mesh.geometry,
                   memberPosition,
                   m.quaternion,
+                  undefined,
+                  stride,
                 ),
               );
             }

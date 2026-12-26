@@ -1,4 +1,4 @@
-import { direct } from "../src/reconstruction";
+import { direct, impactAt } from "../src/reconstruction";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cases } from "../src/history";
@@ -26,15 +26,40 @@ for (const c of cases)
       const s = new Sim(fleet[c.plane], c.map);
       try {
         assert.ok(s.env.root.children.length >= 2);
-        for (const time of [0, 3, 5.9, 6, 9, 11.9, 12, 15, 17.9]) {
+        for (const time of [
+          0,
+          3,
+          5.9,
+          6,
+          9,
+          11.9,
+          12,
+          15,
+          impactAt + 0.3,
+          17.9,
+        ]) {
           const camera = direct(s, c, time);
+          if (time === 15)
+            assert.ok(!s.parts[0].loose, "Approach must precede impact");
+          if (time > impactAt && [7, 11, 32, 33, 34, 35, 36].includes(c.id)) {
+            assert.ok(
+              s.parts[0].loose && s.fragments.pieces.length > 0,
+              "Show breakup before takeover",
+            );
+          }
           assert.ok(
             Number.isFinite(
               s.pos.length() + camera.angle + camera.tilt + camera.distance,
             ),
           );
         }
+        const intact = [0, 1, 5, 6, 9, 14, 15, 16, 17, 23].includes(c.id);
+        assert.equal(s.parts[0].loose, !intact, c.flight + " outcome");
+        if (c.water || c.id === 9 || c.id === 24) assert.ok(s.water);
+        if (!intact) assert.ok(s.impact && s.parts.some((q) => q.loose));
         s.reset();
+        assert.equal(s.filmFrame, -1);
+        assert.ok(!s.impact && !s.water && s.parts.every((q) => !q.loose));
         assert.equal(s.ground, c.groundStart);
         assert.equal(s.emergencyActive, false);
         assert.equal(s.failed.size, 0);
