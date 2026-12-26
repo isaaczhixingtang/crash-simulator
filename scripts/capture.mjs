@@ -86,7 +86,7 @@ if (process.argv.includes("--damage")) {
       await shot("emergencies-menu");
       await frame(18);
     }
-    await click(".scenarios > button:nth-of-type(" + (i + 1) + ")");
+    await click(".scenario-list > button:nth-of-type(" + (i + 1) + ")");
     await record(i === 4 ? 3 : i === 0 ? 5 : 12);
     await shot(name.toLowerCase().replace(" ", "-"));
     assert.match(await page.locator(".status").textContent(), new RegExp(name));

@@ -11,6 +11,17 @@ export const emergencies = [
   "Engine fire",
   "Cabin fire",
   "Cargo explosion",
+  "Cockpit separation",
+  "Tail separation",
+  "Hard-over aileron",
+  "Rudder jam",
+  "Elevator jam",
+  "Flap asymmetry",
+  "Landing gear jam",
+  "Fuel leak",
+  "Total engine failure",
+  "Severe turbulence",
+  "Windshear",
 ] as const;
 export type Emergency = (typeof emergencies)[number];
 const up = new V(0, 1, 0);
@@ -49,13 +60,19 @@ export class Sim {
   carried = new Set<Part>();
   events = new Set<Emergency>();
   failed = new Set<Part>();
+  windshearStarted = 0;
+  get controlsLost() {
+    return this.parts[1].loose;
+  }
   get runningEngines() {
     return this.parts.filter(
       (q) => q.kind === "engine" && !q.loose && !this.failed.has(q),
     ).length;
   }
   target(event: Emergency) {
-    if (this.parts[0].loose || this.events.has(event)) return;
+    if (this.controlsLost || this.parts[0].loose || this.events.has(event))
+      return;
+    const attached = (part: Part) => (part.loose ? undefined : part);
     switch (event) {
       case "Wing break":
         return this.parts.find((q) => q.kind === "wing" && !q.loose);
@@ -78,25 +95,88 @@ export class Sim {
       case "Cabin fire":
         return !this.parts[2].loose ? this.parts[2] : undefined;
       case "Cargo explosion":
-        return !this.parts[3].loose ? this.parts[3] : undefined;
+        return attached(this.parts[3]);
+      case "Cockpit separation":
+        return this.parts[1];
+      case "Tail separation":
+        return attached(this.parts[4]);
+      case "Hard-over aileron":
+        return this.parts.find(
+          (q) => q.kind === "wing" && q.side === 1 && !q.loose,
+        );
+      case "Rudder jam":
+        return this.parts.find((q) => q.kind === "fin" && !q.loose);
+      case "Elevator jam":
+        return this.parts.find((q) => q.kind === "stabilizer" && !q.loose);
+      case "Flap asymmetry":
+        return [-1, 1].every((side) =>
+          this.parts.some(
+            (q) => q.kind === "wing" && q.side === side && !q.loose,
+          ),
+        )
+          ? this.parts[0]
+          : undefined;
+      case "Landing gear jam":
+        return this.parts.find((q) => q.kind === "gear" && !q.loose);
+      case "Fuel leak":
+        return this.fuel > 0 ? attached(this.parts[3]) : undefined;
+      case "Total engine failure":
+        return this.fuel > 0
+          ? this.parts.find(
+              (q) => q.kind === "engine" && !q.loose && !this.failed.has(q),
+            )
+          : undefined;
+      case "Severe turbulence":
+      case "Windshear":
+        return this.ground ? undefined : this.parts[0];
     }
   }
   trigger(event: Emergency) {
     const q = this.target(event);
     if (!q) return;
     this.events.add(event);
-    if (event === "Wing break") this.detach(q, 42, new V(q.side, 0, 0));
-    else if (event === "Cargo explosion") {
-      this.emit(q.mesh.position, "fire", 60, 48);
-      this.burst = 0.85;
-      this.detach(q, 98, new V(0, 0, 0));
-      this.pitch -= 0.14;
-    } else {
-      if (q.kind === "engine") this.failed.add(q);
-      q.hp = Math.min(q.hp, 0.55);
-      q.mesh.material.color.setScalar(0.25);
-      if (event !== "Engine failure") q.heat = 2;
+    switch (event) {
+      case "Wing break":
+        this.detach(q, 42, new V(q.side, 0, 0));
+        break;
+      case "Cockpit separation":
+        this.detach(q, 48, new V(0, 0, 0));
+        this.pitch -= 0.13;
+        break;
+      case "Tail separation":
+        this.detach(q, 44, new V(0, 0, 0));
+        this.pitch -= 0.08;
+        break;
+      case "Cargo explosion":
+        this.emit(q.mesh.position, "fire", 60, 48);
+        this.burst = 0.85;
+        this.detach(q, 98, new V(0, 0, 0));
+        this.pitch -= 0.14;
+        break;
+      case "Total engine failure":
+        for (const engine of this.parts)
+          if (engine.kind === "engine" && !engine.loose)
+            this.disableEngine(engine);
+        break;
+      case "Engine failure":
+      case "Engine fire":
+        this.disableEngine(q);
+        if (event === "Engine fire") q.heat = 2;
+        break;
+      case "Cabin fire":
+        q.hp = Math.min(q.hp, 0.55);
+        q.mesh.material.color.setScalar(0.25);
+        q.heat = 2;
+        break;
+      case "Windshear":
+        this.windshearStarted = this.time;
+        break;
     }
+  }
+  private disableEngine(q: Part) {
+    this.failed.add(q);
+    q.hp = Math.min(q.hp, 0.55);
+    q.mesh.material.color.setScalar(0.25);
   }
   rubble = new T.InstancedMesh(
     new T.BoxGeometry(2, 2, 2),
@@ -140,6 +220,7 @@ export class Sim {
       stall: false,
       ground: false,
       fuel: 1,
+      windshearStarted: 0,
       time: 0,
       impact: 0,
       water: false,
@@ -286,6 +367,7 @@ export class Sim {
   ) {
     if (q.loose) return;
     q.loose = true;
+    if (q.kind === "nose") this.brake = false;
     q.hp = 0;
     q.vel
       .copy(this.vel)
@@ -421,9 +503,15 @@ export class Sim {
     }
   }
   step(keys: string[], mx = 0, my = 0, event?: Emergency) {
-    const down = (k: string) => Number(keys.includes(k)),
-      p = this.p;
     if (event) this.trigger(event);
+    const pilot = !this.controlsLost,
+      down = (k: string) => Number(pilot && keys.includes(k)),
+      p = this.p;
+    if (down("g") && !this.events.has("Landing gear jam"))
+      this.gear = !this.gear;
+    const flapAsymmetry = this.events.has("Flap asymmetry");
+    if (down("f") && !flapAsymmetry) this.flaps = !this.flaps;
+    const flapOn = (side: number) => (flapAsymmetry ? side === 1 : this.flaps);
     this.time += dt;
     this.burst = Math.max(0, this.burst - dt);
     this.throttle = clamp(
@@ -438,27 +526,46 @@ export class Sim {
       asym = wings.reduce((a, q) => a + q.side, 0);
     const rate =
       clamp(28 / p.l, 0.53, 1.7) * (p.type === "Military" ? 1.48 : 1);
-    const speed = Math.hypot(this.vel.x, this.vel.z),
-      vs = p.stall * (this.flaps ? 0.81 : 1);
+    const speed = Math.hypot(this.vel.x, this.vel.z);
+    const flapFraction = (Number(flapOn(-1)) + Number(flapOn(1))) / 2;
+    const vs = p.stall * (1 - 0.19 * flapFraction);
+    const turbulence = this.events.has("Severe turbulence");
+    const shearAge = this.time - this.windshearStarted;
+    const shear =
+      this.events.has("Windshear") && shearAge < 5
+        ? Math.sin((Math.PI * shearAge) / 5)
+        : 0;
+    const jammedAileron =
+      this.events.has("Hard-over aileron") && wings.some((q) => q.side === 1);
     this.stall = speed < vs && !this.ground;
-    const elevator = clamp(down("arrowdown") - down("arrowup") + my);
+    const elevator = this.events.has("Elevator jam")
+      ? 0.31
+      : clamp(down("arrowdown") - down("arrowup") + (pilot ? my : 0));
+    const aileron = jammedAileron
+      ? -0.77 +
+        0.25 * (down("arrowleft") - down("arrowright") - (pilot ? mx : 0))
+      : down("arrowleft") - down("arrowright") - (pilot ? mx : 0);
+    const rudder = this.events.has("Rudder jam") ? 0.62 : down("q") - down("e");
     this.pitch = clamp(
       this.pitch +
         dt *
           ((rate * 0.52 * elevator * live("stabilizer").length) / 2 -
-            (this.stall ? 0.28 : 0) -
+            (this.stall ? 0.28 : 0) +
+            (turbulence ? 0.44 * Math.sin(this.time * 8.3) : 0) -
             (this.ground && !elevator ? this.pitch * 6 : 0)),
       -1.4,
       1.4,
     );
     this.roll +=
       dt *
-      ((down("arrowleft") - down("arrowright") - mx) * rate * 1.08 +
-        asym * 0.42 -
+      (aileron * rate * 1.08 +
+        asym * 0.42 +
+        (Number(flapOn(1)) - Number(flapOn(-1))) * 0.33 +
+        (turbulence ? 1.28 * Math.sin(this.time * 5.7) : 0) -
         this.roll * (this.ground ? 4 : 0.32));
     this.yaw +=
       dt *
-      ((down("q") - down("e")) * 0.37 * rate * live("fin").length +
+      (rudder * 0.37 * rate * live("fin").length +
         (p.n > 1
           ? (live("engine").reduce(
               (sum, q) => sum + (this.failed.has(q) ? 0 : q.side),
@@ -472,11 +579,15 @@ export class Sim {
     const rot = new T.Quaternion().setFromEuler(
       new T.Euler(this.pitch, this.yaw, this.roll, "YXZ"),
     );
+    if (this.events.has("Fuel leak") && this.fuel > 0) {
+      this.fuel = Math.max(0, this.fuel - 0.075 * dt);
+      if (this.rand() < 0.4)
+        this.emit(this.parts[3].mesh.position, "leak", 2, 4);
+    }
     const thrust =
       ((this.throttle * this.runningEngines) / p.n) * (this.fuel > 0 ? 1 : 0);
     const drag =
-      (speed / p.max) ** 2 *
-        (1 + (this.gear ? 0.7 : 0) + (this.flaps ? 0.9 : 0)) +
+      (speed / p.max) ** 2 * (1 + (this.gear ? 0.7 : 0) + 0.9 * flapFraction) +
       (this.brake ? (this.ground ? 2.9 : 1) : 0) +
       (this.parts[2].loose ? 0.6 : 0);
     const next = Math.max(
@@ -485,6 +596,7 @@ export class Sim {
         dt *
           ((thrust - drag) * (p.type === "Military" ? 26 : 10) -
             9.81 * Math.sin(this.pitch) -
+            shear * 9 -
             (this.ground ? 1.2 : 0)),
     );
     this.vel.x = -Math.sin(this.yaw) * next;
@@ -494,7 +606,9 @@ export class Sim {
     this.vel.y +=
       dt *
       ((Math.sin(this.pitch) * speed - this.vel.y) * 1.95 * Math.max(0, lift) -
-        9.81 * (1 - lift));
+        9.81 * (1 - lift) -
+        shear * 12 +
+        (turbulence ? 9 * Math.cos(this.time * 4.2) : 0));
     this.pos.addScaledVector(this.vel, dt);
     const floor = height(this.map, this.pos.x, this.pos.z);
     this.ground = false;
@@ -547,7 +661,7 @@ export class Sim {
         const bend =
           q.side *
           ((1 - q.hp) * 0.72 +
-            (this.flaps ? 0.048 : 0) +
+            (flapOn(q.side) ? 0.048 : 0) +
             0.024 * clamp(speed / p.max, 0, 1));
         const arm = new V((q.side * p.w) / 12, 0, 0);
         q.mesh.position.add(

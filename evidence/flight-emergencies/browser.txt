@@ -1,0 +1,8 @@
+Desktop emergency menu: 16 available scenarios
+Cockpit separation rejected pitch, throttle, brakes, gear and flaps through impact.
+Live browser audio [{"event":"start","clip":"sink","seconds":2.62},{"event":"start","clip":"terrain","seconds":3.7}]
+Replay reproduced cockpit loss. Restart restored input and scenario eligibility.
+Mute immediately stopped a playing alert and prevented playback on the next flight.
+Pause stopped the active alert. Restart stopped playback and cleared the warning.
+Spent and inapplicable engine scenarios are disabled. The last scenario is reachable and selectable at 390px. No browser console errors.
+MP4 audio verification: the recorded track matches the “Don't sink” asset at 2.54 s and the “Terrain, terrain. Pull up, pull up” asset at 3.61 s. Normalized waveform correlation was 0.88 for each clip. Audio duration: 8.62 s.
