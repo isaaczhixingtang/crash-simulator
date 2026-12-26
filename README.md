@@ -1,6 +1,6 @@
 # Impact Flight Simulator
 
-A desktop WebGL 2 game built with React, TypeScript, Vite and Three.js. Choose from 26 aircraft and five environments. Free flight starts airborne. Change History also includes runway starts.
+A desktop WebGL 2 game built with React, TypeScript, Vite and Three.js. Choose from 26 aircraft and four environments. Free flight starts airborne. Change History also includes runway starts.
 
 ## Play locally
 
@@ -46,7 +46,7 @@ The films show the historical outcome before takeover, including impact and the 
 - `src/fleet.ts` builds original parametric models with sectional fuselages, wing panels, tail surfaces, engines and gear. Append a definition to the fleet table and configure any special geometry in `model`. Existing row indices select airframe details. Run `node scripts/thumbs.mjs` against the dev server to update previews.
 - `src/sim.ts` models thrust, drag, lift, stall, bank and surface contact. Each section has a damage threshold and parent connection. Impacts can travel up the structure. A failed parent releases its children. Fuel damage can cause leaks, fire and an explosive flash.
 - `src/fragments.ts` samples the painted surfaces of failed parts and scatters up to 1,800 instanced pieces. Fragments inherit aircraft velocity and respond to the impact normal, gravity, drag, terrain and water. Individual shards skip collisions with one another and buildings to bound simulation cost.
-- `src/world.ts` builds the airport, city, mountain valley, islands and test range. Scenery is finite. City buildings break as whole units and emit rubble. Terrain heights and contact shapes are approximate.
+- `src/world.ts` builds the airport, city, mountain valley and islands. Scenery is finite. City buildings break as whole units and emit rubble. Terrain heights and contact shapes are approximate.
 - `src/game.ts` handles inputs, sound, camera, the fixed simulation clock and replay. `src/effects.ts` renders instanced particles. Static scenery and aircraft details are batched. The idle selector redraws only on view changes.
 - Aircraft dimensions and flight coefficients are gameplay approximations. Shared procedural shapes, simplified joint failure, collision proxies and water drag keep the simulation practical in a browser. This game is unsuitable for flight training or real accident reconstruction.
 
@@ -71,11 +71,22 @@ The capture script drives Chrome with a controlled animation clock. The silent M
 - [Gentle landing](evidence/impact-gentle.png) · [Nose gear collapse](evidence/impact-moderate.png) · [Severe impact](evidence/impact-severe.png) · [Debris](evidence/impact-debris.png)
 - [Emergencies](evidence/emergencies-menu.png) · [Wing break](evidence/wing-break.png) · [Engine failure](evidence/engine-failure.png) · [Engine fire](evidence/engine-fire.png) · [Cabin fire](evidence/cabin-fire.png) · [Cargo explosion](evidence/cargo-explosion.png) · [Replay](evidence/emergency-replay.png)
 
+### Free-flight maps
+
+[Selector](evidence/maps/selector.png) · [Flight video](evidence/maps/gameplay.mp4) · [Verification](evidence/maps/verification.txt)
+
+- [Airport](evidence/maps/airport.png) has tree-lined villages outside both runway approaches.
+- [City](evidence/maps/city.png) has two divided highways with [moving traffic](evidence/maps/traffic.png). The [airport](evidence/maps/city-airport.png) is 1.26 km east of spawn, with a 4.2 km runway parallel to your initial heading. Traffic is visual scenery.
+- [Mountains](evidence/maps/mountains.png) mixes rolling hills with five higher peaks.
+- [Islands](evidence/maps/islands.png) ranges from small sandy islets to large forested islands.
+
+Run `GAME_URL=http://localhost:5173 node scripts/map-capture.mjs` with Vite running to reproduce the flight captures. The script uses preset starting positions and camera angles.
+
 ### Original flight controls and scenery captures
 
 - [Gameplay video](evidence/gameplay.mp4)
 - [Startup](evidence/start.png) · [Aircraft library](evidence/fleet.png) · [Map selection](evidence/selection.png) · [Controls](evidence/controls.png) · [Side view and HUD](evidence/flight-controls.png)
-- [Airport](evidence/airport.png) · [City](evidence/city.png) · [Mountains](evidence/mountains.png) · [Islands](evidence/islands.png) · [Sandbox](evidence/sandbox.png)
+- [Airport](evidence/airport.png) · [City](evidence/city.png) · [Mountains](evidence/mountains.png) · [Islands](evidence/islands.png)
 - [Impact](evidence/impact.png) · [Detached sections and fire](evidence/debris.png) · [Building destruction](evidence/building.png) · [Water impact](evidence/water.png) · [Slow replay](evidence/replay.png) · [Restart](evidence/restart.png)
 - [Physics tests](evidence/physics.txt) · [Browser run](evidence/browser.txt) · [Type-check, lint and build](evidence/build.txt)
 

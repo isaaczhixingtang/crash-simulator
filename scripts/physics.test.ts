@@ -113,20 +113,6 @@ test("forest valley terrain and water impact without ignition", () => {
       !s.particles.some((a) => a.type === "fire"),
   );
 });
-test("ramp launches gear and sandbox barriers break", () => {
-  const s = new Sim(fleet[0], 4);
-  s.gear = true;
-  s.gearProgress = 1;
-  s.pos.set(0, s.p.r * 2.7, -304);
-  s.step([]);
-  assert(s.vel.y > 0);
-  s.reset();
-  s.pos.y = 20;
-  s.pos.z = -445;
-  advance(s, 50);
-  assert(s.destroyed > 0);
-});
-
 test("touchdown loads distinguish safe landing, nose gear collapse and full breakup", () => {
   const s = fresh();
   const land = (sink: number) => {
@@ -1096,7 +1082,7 @@ test("flat ground correction matches transformed vertices at every sampling stri
         .add(position);
       expected = Math.max(expected, -point.y);
     }
-    for (const map of [0, 1, 4]) {
+    for (const map of [0, 1]) {
       assert.equal(
         groundCorrection(map, geometry, position, rotation, scale, stride),
         expected,
@@ -1224,5 +1210,47 @@ test("opposing impulses conserve momentum, with less damage at shallow angles an
   } finally {
     a.dispose();
     b.dispose();
+  }
+});
+
+test("airport approaches remain clear and the city runway supports rollout", () => {
+  const city = world(1);
+  for (const [env, runway] of [
+    [airport, 0],
+    [city, 1260],
+  ] as const) {
+    assert(
+      env.objects.every(
+        (o) => Math.abs(o.center.x - runway) - o.size.x / 2 > 60,
+      ),
+    );
+  }
+  const s = new Sim(fleet[0], 1, city);
+  s.gear = true;
+  s.gearProgress = 1;
+  s.pos.set(1260, s.p.r * 2.7 + 0.01, 1700);
+  s.vel.y = -3;
+  advance(s, 200);
+  assert(s.ground && !s.impact && s.pos.z < 1500);
+  assert.equal(s.fragments.pieces.length, 0);
+});
+
+test("terrain contact heights agree with rendered triangles on hills and shorelines", () => {
+  for (const map of [2, 3]) {
+    const land = world(map).root.children.find(
+      (m) => m instanceof T.Mesh && m.geometry instanceof T.PlaneGeometry,
+    )!;
+    const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
+    for (const [x, z] of [
+      [313, -212],
+      [425, -538],
+      [-323, -347],
+      [3, -115],
+      [681, 94],
+    ]) {
+      ray.ray.origin.set(x, 1000, z);
+      const [hit] = ray.intersectObject(land);
+      assert(Math.abs(hit.point.y - height(map, x, z)) < 1e-5);
+    }
   }
 });

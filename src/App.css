@@ -174,7 +174,7 @@ footer {
 }
 .maps {
   display: grid;
-  grid-template-columns: repeat(5, 1fr) 1.28fr;
+  grid-template-columns: repeat(4, 1fr) 1.28fr;
   gap: 1.1vw;
   height: 60%;
 }
@@ -228,7 +228,7 @@ i svg {
   stroke-width: 3;
 }
 aside {
-  z-index:5;
+  z-index: 5;
   position: fixed;
   inset: 0;
   background: #050e19ad;
@@ -425,6 +425,9 @@ strong {
   .maps {
     grid-template-columns: repeat(3, 1fr);
     height: 74%;
+  }
+  .maps .launch {
+    grid-column: span 2;
   }
   .logo {
     font-size: 23px;

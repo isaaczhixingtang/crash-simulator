@@ -160,12 +160,12 @@ if (process.argv.includes("--damage")) {
   await click("header button");
   await shot("controls");
   await click("article button");
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 4; i++) {
     await click(".maps button:nth-child(" + (i + 1) + ")");
     if (i === 1) await shot("selection");
     await click(".launch");
     await run(4);
-    await shot(["airport", "city", "mountains", "islands", "sandbox"][i]);
+    await shot(["airport", "city", "mountains", "islands"][i]);
     if (i === 1) {
       await run(47);
       await shot("building");

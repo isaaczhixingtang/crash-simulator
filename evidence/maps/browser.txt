@@ -1,0 +1,20 @@
+airport
+islands
+mountains
+city
+city-airport
+Traffic paused and resumed
+traffic
+196 frames []
+
+Production builds, headless Chrome at 1280x720. Default 737 launched through each selector tile. One sample of 81 animation frame intervals after 10 warmup frames per map.
+Baseline f2fe8c7
+[ 'BOEING 737-800　/　AIRPORT', '25 fps' ]
+[ 'BOEING 737-800　/　CITY', '25 fps' ]
+[ 'BOEING 737-800　/　MOUNTAINS', '15 fps' ]
+[ 'BOEING 737-800　/　ISLANDS', '18 fps' ]
+Expanded maps
+[ 'BOEING 737-800　/　AIRPORT', '21 fps' ]
+[ 'BOEING 737-800　/　CITY', '26 fps' ]
+[ 'BOEING 737-800　/　MOUNTAINS', '25 fps' ]
+[ 'BOEING 737-800　/　ISLANDS', '21 fps' ]
