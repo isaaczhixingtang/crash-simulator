@@ -86,6 +86,13 @@ const controls = [
   ["R", "Restart"],
   ["Esc", "Back to hangar"],
 ];
+const explorationControls = [
+  ["W / S", "Fly forward / backward"],
+  ["A / D", "Strafe left / right"],
+  ["Q / E", "Descend / ascend"],
+  ["Drag mouse", "Look around"],
+  ...controls.slice(-4),
+];
 function App() {
   const canvas = useRef<HTMLCanvasElement>(null),
     [g, setGame] = useState<ReturnType<typeof engine> | null>(null);
@@ -176,6 +183,7 @@ function App() {
               <RotateCcw />
             </button>
             <button
+              disabled={g.exploring}
               className={g.gearCamera ? "active" : ""}
               aria-label="Landing gear camera"
               aria-pressed={g.gearCamera}
@@ -354,76 +362,99 @@ function App() {
                 </div>
               )}
             </div>
-            <div className="aim">＋</div>
-            <div className="hud">
-              <div>
-                Speed
-                <strong>
-                  {Math.round(
-                    (s.parts[0].loose ? s.parts[0].vel : s.vel).length() *
-                      1.944,
-                  )}{" "}
-                  kt
-                </strong>
+            {g.exploring ? (
+              <div className="hud exploration">
+                <b>FREE CAMERA</b>
+                <span>
+                  <kbd>WASD</kbd> Move
+                </span>
+                <span>
+                  <kbd>Drag mouse</kbd> Look
+                </span>
+                <span>
+                  <kbd>Q</kbd> Descend
+                </span>
+                <span>
+                  <kbd>E</kbd> Ascend
+                </span>
               </div>
-              <div>
-                Altitude AGL
-                <strong>
-                  {Math.max(
-                    0,
-                    Math.round(
-                      (s.pos.y -
-                        height(map, s.pos.x, s.pos.z) -
-                        (flight?.groundStart ? 2.7 * p.r : 0)) *
-                        3.28,
-                    ),
-                  )}{" "}
-                  ft
-                </strong>
-              </div>
-              <div>
-                Throttle<strong>{Math.round(s.throttle * 100)}%</strong>
-              </div>
-              <div>
-                Pitch / Bank
-                <strong>
-                  {Math.round(s.pitch * 57.3)}° / {Math.round(s.roll * 57.3)}°
-                </strong>
-              </div>
-              <div>
-                Fuel<strong>{Math.max(0, Math.round(s.fuel * 100))}%</strong>
-              </div>
-              <div>
-                Airframe
-                <strong>
-                  {Math.round(
-                    (s.parts.reduce((a, q) => a + q.hp, 0) / s.parts.length) *
-                      100,
-                  )}
-                  %
-                </strong>
-              </div>
-              <div className="toggles">
-                {["Gear", "Flaps", "Brake"].map((t, i) => (
-                  <span
-                    className={
-                      [
-                        s.gear,
-                        s.flaps || s.events.has("Flap asymmetry"),
-                        s.brake,
-                      ][i]
-                        ? "active"
-                        : ""
-                    }
-                    key={t}
-                  >
-                    {i === 1 && s.events.has("Flap asymmetry")
-                      ? "Flaps split"
-                      : t}
-                  </span>
-                ))}
-              </div>
-            </div>
+            ) : (
+              <>
+                <div className="aim">＋</div>
+                <div className="hud">
+                  <div>
+                    Speed
+                    <strong>
+                      {Math.round(
+                        (s.parts[0].loose ? s.parts[0].vel : s.vel).length() *
+                          1.944,
+                      )}{" "}
+                      kt
+                    </strong>
+                  </div>
+                  <div>
+                    Altitude AGL
+                    <strong>
+                      {Math.max(
+                        0,
+                        Math.round(
+                          (s.pos.y -
+                            height(map, s.pos.x, s.pos.z) -
+                            (flight?.groundStart ? 2.7 * p.r : 0)) *
+                            3.28,
+                        ),
+                      )}{" "}
+                      ft
+                    </strong>
+                  </div>
+                  <div>
+                    Throttle<strong>{Math.round(s.throttle * 100)}%</strong>
+                  </div>
+                  <div>
+                    Pitch / Bank
+                    <strong>
+                      {Math.round(s.pitch * 57.3)}° /{" "}
+                      {Math.round(s.roll * 57.3)}°
+                    </strong>
+                  </div>
+                  <div>
+                    Fuel
+                    <strong>{Math.max(0, Math.round(s.fuel * 100))}%</strong>
+                  </div>
+                  <div>
+                    Airframe
+                    <strong>
+                      {Math.round(
+                        (s.parts.reduce((a, q) => a + q.hp, 0) /
+                          s.parts.length) *
+                          100,
+                      )}
+                      %
+                    </strong>
+                  </div>
+                  <div className="toggles">
+                    {["Gear", "Flaps", "Brake"].map((t, i) => (
+                      <span
+                        className={
+                          [
+                            s.gear,
+                            s.flaps || s.events.has("Flap asymmetry"),
+                            s.brake,
+                          ][i]
+                            ? "active"
+                            : ""
+                        }
+                        key={t}
+                      >
+                        {i === 1 && s.events.has("Flap asymmetry")
+                          ? "Flaps split"
+                          : t}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
             <div className="tips">
               {s.impact || s.controlsLost
                 ? "P　Replay　　Space　Slow motion　　R　Restart　　Esc　Hangar"
@@ -506,12 +537,14 @@ function App() {
               </>
             ) : modal === "Controls" ? (
               <div className="keys">
-                {controls.map(([k, t]) => (
-                  <div key={k}>
-                    <kbd>{k}</kbd>
-                    {t}
-                  </div>
-                ))}
+                {(g?.exploring ? explorationControls : controls).map(
+                  ([k, t]) => (
+                    <div key={k}>
+                      <kbd>{k}</kbd>
+                      {t}
+                    </div>
+                  ),
+                )}
               </div>
             ) : (
               <>
