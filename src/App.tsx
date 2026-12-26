@@ -18,6 +18,7 @@ import {
   RotateCcw,
   Timer,
   Video,
+  Camera,
   Home,
   Mouse,
   PlaneTakeoff,
@@ -75,6 +76,7 @@ const controls = [
   ["M", "Mouse steering"],
   ["Drag / Scroll", "Orbit / zoom"],
   ["C", "Cycle camera"],
+  ["V", "Toggle landing gear camera"],
   ["Space", "¼ speed"],
   ["P", "Replay flight"],
   ["R", "Restart"],
@@ -149,6 +151,16 @@ function App() {
             </button>
             <button title="Restart" onClick={() => g.start()}>
               <RotateCcw />
+            </button>
+            <button
+              className={g.gearCamera ? "active" : ""}
+              aria-label="Landing gear camera"
+              aria-pressed={g.gearCamera}
+              title="Landing gear camera (V)"
+              onClick={() => g.key("v")}
+            >
+              <Camera />
+              Gear view
             </button>
             <button
               className={g.replay ? "active" : ""}
