@@ -651,3 +651,26 @@ button:disabled {
     gap: 0;
   }
 }
+.hud.exploration {
+  gap: 10px 20px;
+  font-size: 13px;
+  color: white;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: max-content;
+  max-width: 96%;
+}
+.exploration b {
+  color: #8cd9ff;
+  letter-spacing: 1px;
+}
+.exploration kbd {
+  min-width: 24px;
+  display: inline-block;
+  margin-right: 4px;
+  padding: 3px 6px;
+  background: #263c50;
+  border: 1px solid #59738a;
+  border-radius: 4px;
+  font: 600 12px Inter, sans-serif;
+}

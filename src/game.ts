@@ -35,6 +35,10 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     acc = 0,
     lastUpdate = 0;
   const keys = new Set<string>();
+  const movement = new Set<string>();
+  const direction = new T.Vector3();
+  let detached = false;
+  camera.rotation.order = "YXZ";
   type Input = [string[], number, number, EmergencyAction?];
   const pending: EmergencyAction[] = [];
   let history: Input[] = [],
@@ -63,6 +67,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       game.film = 0;
       update();
     },
+    exploring: false,
     playing: false,
     slow: false,
     replay: false,
@@ -73,7 +78,11 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     warning: undefined as ReturnType<typeof terrainWarning>,
     pause(value: boolean) {
       game.paused = value;
-      if (value) calloutAudio?.stop();
+      if (value) {
+        calloutAudio?.stop();
+        movement.clear();
+        drag = false;
+      }
     },
     emergency(action: EmergencyAction) {
       const event = typeof action === "string" ? action : action.event;
@@ -149,8 +158,9 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       sim.reset();
       pending.length = 0;
       index = 0;
-      keys.clear();
-      mx = my = 0;
+      blur();
+      detached = false;
+      game.exploring = false;
       yaw = 0;
       zoom = 1;
       elevation = play ? 0.22 : 0.125;
@@ -188,6 +198,14 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       if (k === "r") game.start();
       if (k === "p") game.start(true, true);
       if (k === " ") game.slow = !game.slow;
+      if (game.exploring) {
+        if (!game.paused && ["w", "a", "s", "d", "q", "e"].includes(k)) {
+          detached = true;
+          movement.add(k);
+        }
+        update();
+        return;
+      }
       if (k === "m") game.mouse = !game.mouse;
       if (k === "v") game.gearCamera = !game.gearCamera;
       if (k === "c") {
@@ -234,11 +252,14 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     game.key(e.key.toLowerCase());
   }
   function keyUp(e: KeyboardEvent) {
+    movement.delete(e.key.toLowerCase());
     if (!["g", "f"].includes(e.key.toLowerCase()))
       keys.delete(e.key.toLowerCase());
   }
   function blur() {
     keys.clear();
+    movement.clear();
+    drag = false;
     mx = my = 0;
   }
   window.addEventListener("keydown", keyDown);
@@ -254,7 +275,18 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     drag = false;
   };
   canvas.onpointermove = (e) => {
-    if (drag) {
+    if (game.exploring && !game.paused) {
+      if (!drag) return;
+      detached = true;
+      camera.rotation.y -= (e.clientX - lastX) * 0.004;
+      camera.rotation.x = clamp(
+        camera.rotation.x - (e.clientY - lastY) * 0.004,
+        -1.56,
+        1.56,
+      );
+      lastX = e.clientX;
+      lastY = e.clientY;
+    } else if (drag) {
       yaw -= (e.clientX - lastX) * 0.009;
       elevation = clamp(elevation + (e.clientY - lastY) * 0.005, 0.035, 1.46);
       lastX = e.clientX;
@@ -265,124 +297,19 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     }
   };
   canvas.onwheel = (e) => {
+    if (game.exploring) return;
     zoom = clamp(
       zoom + e.deltaY * 0.001,
       sim.encounter?.contactTime ? 0.055 : 0.49,
       2.6,
     );
   };
-  function tick(now: number) {
-    if (
-      game.result &&
-      canvas.width ===
-        Math.floor(canvas.clientWidth * renderer.getPixelRatio()) &&
-      canvas.height ===
-        Math.floor(canvas.clientHeight * renderer.getPixelRatio())
-    ) {
-      previous = now;
-      frame = requestAnimationFrame(tick);
-      return;
-    }
-    const play = game.playing,
-      p = sim.p,
-      w = canvas.clientWidth,
-      h = canvas.clientHeight;
-    if (
-      canvas.width !== Math.floor(w * renderer.getPixelRatio()) ||
-      canvas.height !== Math.floor(h * renderer.getPixelRatio())
-    )
-      renderer.setSize(w, h, false);
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-    const c = mission(sim.map);
-    let shot;
-    if (c && game.film >= 0) {
-      if (!game.paused) game.film += advance((now - previous) * 0.001);
-      if (game.film >= duration) {
-        game.start();
-        previous = now;
-      } else shot = direct(sim, c, game.film);
-    }
-    if (!shot)
-      acc += Math.min(0.1, (now - previous) * 0.001) * (game.slow ? 0.25 : 1);
-    previous = now;
-    while (acc >= dt) {
-      acc -= dt;
-      if (!play || game.paused) continue;
-      const input: Input = game.replay
-        ? history[index++]
-        : [
-            [...keys],
-            game.mouse ? mx : 0,
-            game.mouse ? my : 0,
-            pending.shift(),
-          ];
-      if (!input) {
-        game.pause(true);
-        update();
-        break;
-      }
-      if (
-        !c &&
-        !game.replay &&
-        (!sim.parts[0].loose || sim.time - sim.impact < 3)
-      )
-        history.push(input);
-      keys.delete("g");
-      keys.delete("f");
-      const vy = sim.vel.y;
-      sim.step(...input);
-      if (c) {
-        if (c.hazard === "pylons")
-          for (const part of sim.failed) part.mesh.visible = false;
-        game.result = recoveryResult(sim, c, vy);
-        if (game.result) {
-          if (game.result === "Safe ditching") {
-            sim.emit(sim.pos, "water", 90, 17);
-            sim.vel.setScalar(0);
-          }
-          game.pause(true);
-          update();
-          break;
-        }
-      }
-    }
-    game.warning =
-      play && !shot && !game.paused && !(c?.water && sim.vel.y >= -4.8)
-        ? terrainWarning(sim)
-        : undefined;
-    if (
-      game.sound &&
-      play &&
-      !game.paused &&
-      !sim.ground &&
-      !sim.impact &&
-      !sim.water &&
-      !sim.parts[0].loose
-    )
-      calloutAudio?.play(game.warning);
-    else calloutAudio?.stop();
-    if (gain)
-      gain.gain.value =
-        game.sound && play && !game.paused
-          ? 0.13 + sim.throttle * 0.24 + sim.burst * 3
-          : 0;
-    const view = play
-      ? ""
-      : [w, h, p.id, sim.map, yaw, zoom, elevation].join(",");
-    if (!play && view === previewKey) {
-      frame = requestAnimationFrame(tick);
-      return;
-    }
-    previewKey = view;
-    const scale = Math.max(p.l, p.w);
-    if (!play) {
-      sim.pos.set(0, height(sim.map, 0, 0) + 2.7 * p.r + 0.055, 0);
-      for (const q of sim.parts) {
-        q.mesh.visible = true;
-        q.mesh.position.copy(q.home).add(sim.pos);
-      }
-    }
+  function frameAircraft(
+    play: boolean,
+    scale: number,
+    shot: ReturnType<typeof direct> | undefined,
+  ) {
+    const p = sim.p;
     const crash =
       play && sim.impact
         ? 1 - Math.exp(-Math.max(0, sim.time - sim.impact) * 2.65)
@@ -504,6 +431,146 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       camera.lookAt(gearTarget);
     }
     if (!play) camera.translateY(scale * 0.068);
+  }
+  function tick(now: number) {
+    if (
+      game.result &&
+      canvas.width ===
+        Math.floor(canvas.clientWidth * renderer.getPixelRatio()) &&
+      canvas.height ===
+        Math.floor(canvas.clientHeight * renderer.getPixelRatio())
+    ) {
+      previous = now;
+      frame = requestAnimationFrame(tick);
+      return;
+    }
+    const play = game.playing,
+      p = sim.p,
+      w = canvas.clientWidth,
+      h = canvas.clientHeight;
+    if (
+      canvas.width !== Math.floor(w * renderer.getPixelRatio()) ||
+      canvas.height !== Math.floor(h * renderer.getPixelRatio())
+    )
+      renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    const c = mission(sim.map);
+    let shot;
+    if (c && game.film >= 0) {
+      if (!game.paused) game.film += advance((now - previous) * 0.001);
+      if (game.film >= duration) {
+        game.start();
+        previous = now;
+      } else shot = direct(sim, c, game.film);
+    }
+    const elapsed = Math.min(0.1, (now - previous) * 0.001);
+    if (!shot) acc += elapsed * (game.slow ? 0.25 : 1);
+    previous = now;
+    while (acc >= dt) {
+      acc -= dt;
+      if (!play || game.paused) continue;
+      const input: Input = game.replay
+        ? history[index++]
+        : [
+            [...keys],
+            game.mouse ? mx : 0,
+            game.mouse ? my : 0,
+            pending.shift(),
+          ];
+      if (!input) {
+        game.pause(true);
+        update();
+        break;
+      }
+      if (
+        !c &&
+        !game.replay &&
+        (!sim.parts[0].loose || sim.time - sim.impact < 3)
+      )
+        history.push(input);
+      keys.delete("g");
+      keys.delete("f");
+      const vy = sim.vel.y;
+      sim.step(...input);
+      // A wing strike can leave the aircraft flyable. Wait for core breakup.
+      if (!c && !game.replay && !game.exploring && sim.parts[0].loose) {
+        blur();
+        game.mouse = game.gearCamera = false;
+        game.exploring = true;
+        yaw = 0;
+        elevation = 0.22;
+        zoom = 1;
+      }
+      if (c) {
+        if (c.hazard === "pylons")
+          for (const part of sim.failed) part.mesh.visible = false;
+        game.result = recoveryResult(sim, c, vy);
+        if (game.result) {
+          if (game.result === "Safe ditching") {
+            sim.emit(sim.pos, "water", 90, 17);
+            sim.vel.setScalar(0);
+          }
+          game.pause(true);
+          update();
+          break;
+        }
+      }
+    }
+    game.warning =
+      play && !shot && !game.paused && !(c?.water && sim.vel.y >= -4.8)
+        ? terrainWarning(sim)
+        : undefined;
+    if (
+      game.sound &&
+      play &&
+      !game.paused &&
+      !sim.ground &&
+      !sim.impact &&
+      !sim.water &&
+      !sim.parts[0].loose
+    )
+      calloutAudio?.play(game.warning);
+    else calloutAudio?.stop();
+    if (gain)
+      gain.gain.value =
+        game.sound && play && !game.paused
+          ? 0.13 + sim.throttle * 0.24 + sim.burst * 3
+          : 0;
+    const view = play
+      ? ""
+      : [w, h, p.id, sim.map, yaw, zoom, elevation].join(",");
+    if (!play && view === previewKey) {
+      frame = requestAnimationFrame(tick);
+      return;
+    }
+    previewKey = view;
+    const scale = Math.max(p.l, p.w);
+    if (!play) {
+      sim.pos.set(0, height(sim.map, 0, 0) + 2.7 * p.r + 0.055, 0);
+      for (const q of sim.parts) {
+        q.mesh.visible = true;
+        q.mesh.position.copy(q.home).add(sim.pos);
+      }
+    }
+    if (!detached) {
+      // Follow moving debris until the first exploration input.
+      frameAircraft(play, scale, shot);
+    } else if (!game.paused) {
+      const down = (key: string) => Number(movement.has(key));
+      direction
+        .set(down("d") - down("a"), 0, down("s") - down("w"))
+        .applyQuaternion(camera.quaternion);
+      direction.y += down("e") - down("q");
+      camera.position.addScaledVector(
+        direction.normalize(),
+        elapsed * Math.max(12, scale * 0.55),
+      );
+      camera.position.y = Math.max(
+        camera.position.y,
+        height(sim.map, camera.position.x, camera.position.z) + 1.2,
+      );
+    }
     light(sim.pos);
     flash.position.copy(sim.pos);
     flash.intensity = sim.burst * 7800;
