@@ -4,10 +4,46 @@ import { height } from "./world";
 import { groundCorrection } from "./ground-contact";
 
 const limit = 1800;
+function shardGeometry() {
+  // A thin chip of skin with torn ends and irregular breaks along its sides.
+  const outline = [
+    new T.Vector2(-0.47, -0.5),
+    new T.Vector2(-0.11, -0.39),
+    new T.Vector2(0.12, -0.48),
+    new T.Vector2(0.23, -0.32),
+    new T.Vector2(0.5, -0.43),
+    new T.Vector2(0.4, -0.06),
+    new T.Vector2(0.48, 0.22),
+    new T.Vector2(0.27, 0.5),
+    new T.Vector2(0.08, 0.36),
+    new T.Vector2(-0.14, 0.49),
+    new T.Vector2(-0.48, 0.29),
+    new T.Vector2(-0.35, 0.09),
+  ];
+  const count = outline.length;
+  const vertices: number[] = [];
+  const indices: number[] = [];
+  for (const y of [-0.5, 0.5])
+    for (const point of outline) {
+      const z = -point.y;
+      vertices.push(point.x * (1 + z * 0.63) + z * 0.28, y, z);
+    }
+  for (const [a, b, c] of T.ShapeUtils.triangulateShape(outline, []))
+    indices.push(c, b, a, a + count, b + count, c + count);
+  for (let a = 0; a < count; a++) {
+    const b = (a + 1) % count;
+    indices.push(a, b, b + count, a, b + count, a + count);
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
 export class Fragments {
   mesh = new T.InstancedMesh(
-    new T.BoxGeometry(),
-    new T.MeshLambertMaterial(),
+    shardGeometry(),
+    new T.MeshLambertMaterial({ flatShading: true }),
     limit,
   );
   pieces: {
@@ -23,11 +59,6 @@ export class Fragments {
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = true;
     this.mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-    const g = this.mesh.geometry,
-      a = g.attributes.position;
-    for (let i = 0; i < a.count; i++)
-      a.setX(i, a.getX(i) * (1 + a.getZ(i) * 0.63) + a.getZ(i) * 0.28);
-    g.computeVertexNormals();
   }
   clear() {
     this.pieces.length = this.mesh.count = 0;

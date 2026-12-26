@@ -1,0 +1,39 @@
+
+> crash-simulator@0.0.0 test
+> tsx --test scripts/physics.test.ts
+
+✔ 22 unique aircraft launch level with correct engine and gear counts, then climb (746.430666ms)
+✔ stall, flaps, yaw, roll, mouse steering, throttle and brakes (31.476625ms)
+✔ gear absorbs gentle touchdown and allows rotation (37.168625ms)
+✔ glance bends one wing and leaks fuel, stronger strike severs the joint and rolls aircraft (138.532792ms)
+✔ high energy dive fragments hull, ignites fuel and reproduces trajectories after reset (660.211167ms)
+✔ city breaks into rubble, reset restores buildings (156.90175ms)
+✔ forest valley terrain and water impact without ignition (558.284125ms)
+✔ ramp launches gear and sandbox barriers break (101.821375ms)
+✔ touchdown loads distinguish safe landing, nose gear collapse and full breakup (253.041ms)
+✔ speed, force and contact direction affect debris trajectories (163.318459ms)
+✔ five emergency inputs are deterministic and reset across engine layouts (1158.848917ms)
+✔ fleet breakup stays within the instance budget and settles (2249.609459ms)
+✔ fires burn through their target and leave the other systems intact (139.091542ms)
+✔ a severed wing keeps creased skin and sheds chips until a hard second impact (102.834333ms)
+✔ exposed structural joints tear on both sides and connected joints stay closed (3213.980666ms)
+✔ broadside pressure brakes a wing and can tear it apart while edge-on flight preserves it (201.581583ms)
+✔ a moderate fuselage strike leaves recognizable wreckage while a fast normal impact pulverizes it (93.496459ms)
+✔ a hard runway crash leaves a mix of fractured sections and scattered debris (895.715917ms)
+✔ a nose-first dive leaves connected wing and tail assemblies through rollout and replay (1090.95775ms)
+✔ surviving skin loses area at the origins of its departing chips and resets (85.003958ms)
+✔ detached geometry and rotated shards contact the terrain at their visible surfaces (72.352042ms)
+✔ wreckage follows sloping terrain across aircraft and shards still sink in water (668.936917ms)
+✔ eleven new emergencies affect flight and replay across fleet layouts (1073.86025ms)
+✔ emergencies are unavailable after losing their required components or fuel (133.802542ms)
+✔ detached cockpit rejects every pilot command and retains passive flight until impact (960.276792ms)
+✔ terrain lookahead warns before flat impact and suppresses post-impact alerts (195.572875ms)
+✔ level flight toward rising terrain warns while retreating and normal landings stay quiet (196.085666ms)
+ℹ tests 27
+ℹ suites 0
+ℹ pass 27
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 15739.478125

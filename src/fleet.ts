@@ -1,5 +1,6 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { fractureAttributes, fractureProfile, markFracture } from "./fracture";
 import { aircraftCollision } from "./aircraft-collision";
 import {
   aircraftMaterial,
@@ -73,6 +74,14 @@ export function batch(root: T.Group, aircraft = false) {
         a = new Float32Array(g.attributes.position.count * 3);
       for (let i = 0; i < a.length; i += 3) c.toArray(a, i);
       g.setAttribute("color", new T.BufferAttribute(a, 3));
+      if (aircraft) {
+        for (const name of fractureAttributes)
+          if (!g.hasAttribute(name))
+            g.setAttribute(
+              name,
+              new T.BufferAttribute(new Float32Array((a.length / 3) * 4), 4),
+            );
+      }
       gs.push(g);
       m.geometry.dispose();
       m.material.dispose();
@@ -178,6 +187,9 @@ export function model(p: Plane) {
     radius: number;
     size: T.Vector3;
     intact: T.BufferGeometry;
+    skin: T.BufferGeometry;
+    fractureNeighbors: readonly number[];
+    fractureMask: number;
     cohesion: number;
     hp: number;
     vel: T.Vector3;
@@ -186,7 +198,12 @@ export function model(p: Plane) {
     heat: number;
   }[];
   let group = new T.Group();
-  function finish(kind: string, parent: number, side = 0) {
+  function finish(
+    kind: string,
+    parent: number,
+    side = 0,
+    fractureNeighbors: readonly number[] = [],
+  ) {
     const [x, y, z, radius] = aircraftCollision[id][parts.length];
     const home = new V(x, y, z);
     const mesh = batch(group, true);
@@ -203,6 +220,9 @@ export function model(p: Plane) {
       radius,
       size,
       intact: mesh.geometry,
+      skin: mesh.geometry,
+      fractureNeighbors,
+      fractureMask: 0,
       cohesion: 0,
       hp: 1,
       vel: new V(),
@@ -304,32 +324,65 @@ export function model(p: Plane) {
   }
   for (const [i, [a, b]] of sections.entries()) {
     const { put } = tools();
+    const neighbors = [
+      sections.findIndex(([, end]) => end === a),
+      sections.findIndex(([start]) => start === b),
+    ];
+    const seam = (end: number, angle: number, t: number, radial?: number) => {
+      const joint = end === 0 ? a : b;
+      const tooth = fractureProfile(angle, joint * 27);
+      const radius = r * profile(joint);
+      const depth = radius * (0.04 + 0.71 * tooth);
+      const ring = 1 - 0.18 * tooth + 0.04 * Math.cos(7 * angle);
+      const direction = end === 0 ? 1 : -1;
+      const weight =
+        radial ?? Math.max(0, 1 - (Math.abs(t - joint) * l) / (1.5 * radius));
+      const inset =
+        radial === undefined
+          ? depth
+          : T.MathUtils.lerp(radius * 0.76, depth, Math.max(0, radial * 3 - 2));
+      return new T.Vector4(
+        Math.sin(angle) * radius * (ring - 1) * weight,
+        Math.cos(angle) * radius * (ring - 1) * weight * (jet ? 0.74 : 1),
+        direction * inset * (radial === undefined ? weight : 1),
+        radial === undefined ? 0 : 0.026 + radial ** 2 * (0.18 - 0.12 * tooth),
+      );
+    };
     const shell = (u: number, v: number) =>
       skin(u * Math.PI * 2, T.MathUtils.lerp(a, b, v));
-    put(
-      surface(shell, 56, Math.ceil((b - a) * 155), false, (u, v) =>
-        surfaceNormal(shell, u, v),
-      ),
-      white,
+    const rows = Math.ceil((b - a) * 155);
+    const shellGeometry = surface(shell, 56, rows, false, (u, v) =>
+      surfaceNormal(shell, u, v),
     );
+    for (const [end, neighbor] of neighbors.entries()) {
+      if (neighbor < 0) continue;
+      markFracture(shellGeometry, end, 56, rows, (u, v) =>
+        seam(end, u * Math.PI * 2, T.MathUtils.lerp(a, b, v)),
+      );
+    }
+    put(shellGeometry, white);
 
-    // Recessed structure appears only when an adjacent fuselage section breaks away.
-    for (const [t, direction] of [
-      [a, -1],
-      [b, 1],
-    ]) {
+    for (const [end, t] of [a, b].entries()) {
+      const exposed = neighbors[end] >= 0;
+      const columns = exposed ? 56 : 40;
+      const rows = exposed ? 3 : 1;
       const cap = (u: number, v: number) => {
         const center = skin(0, t).add(skin(Math.PI, t)).multiplyScalar(0.5);
         return center.lerp(skin(u * Math.PI * 2, t), v);
       };
-      put(
-        surface(cap, 40, 1, direction > 0, () => new V(0, 0, direction)),
-        t === -0.5 || t === 0.5 ? white : 0x6d7475,
-        0,
-        0,
-        0,
-        "lining",
+      const direction = end === 0 ? -1 : 1;
+      const geometry = surface(
+        cap,
+        columns,
+        rows,
+        direction > 0,
+        () => new V(0, 0, direction),
       );
+      if (exposed)
+        markFracture(geometry, end, columns, rows, (u, v) =>
+          seam(end, u * Math.PI * 2, t, v),
+        );
+      put(geometry, exposed ? 0x6d7475 : white, 0, 0, 0, "lining");
     }
 
     // Project markings onto the same loft as the skin, clipping at breakaway seams.
@@ -351,16 +404,17 @@ export function model(p: Plane) {
         const t = T.MathUtils.lerp(from, to, v);
         return skin(side * angle(u, (t - start) / (end - start)), t, lift);
       };
-      put(
-        surface(point, columns, rows, side < 0, (u, v) =>
-          surfaceNormal(point, u, v).multiplyScalar(side),
-        ),
-        color,
-        0,
-        0,
-        0,
-        finish,
+      const geometry = surface(point, columns, rows, side < 0, (u, v) =>
+        surfaceNormal(point, u, v).multiplyScalar(side),
       );
+      for (const [index, neighbor] of neighbors.entries()) {
+        if (neighbor < 0) continue;
+        markFracture(geometry, index, columns, rows, (u, v) => {
+          const t = T.MathUtils.lerp(from, to, v);
+          return seam(index, side * angle(u, (t - start) / (end - start)), t);
+        });
+      }
+      put(geometry, color, 0, 0, 0, finish);
     }
     for (const side of [-1, 1]) {
       const band = (lo: number, hi: number) => (u: number) =>
@@ -574,6 +628,8 @@ export function model(p: Plane) {
     finish(
       i === 0 ? "core" : i === 1 ? "nose" : i === 4 ? "tail" : "hull",
       [-1, 2, 0, 0, 3][i],
+      0,
+      neighbors,
     );
   }
   type Station = [
@@ -591,6 +647,7 @@ export function model(p: Plane) {
     side: number,
     vertical = false,
     panels: [number, number, number][] = [],
+    neighbors: readonly number[] = [],
   ) {
     const { put } = tools();
     const reverse = !vertical && side > 0;
@@ -604,52 +661,96 @@ export function model(p: Plane) {
         z + (chordPosition - 0.5) * chord,
       );
     };
-    const point = (u: number, v: number) =>
-      shape(u * Math.PI * 2, T.MathUtils.lerp(from, to, v));
-    put(
-      surface(point, 40, 14, reverse, (u, v) =>
+    const spanAxis = vertical ? 1 : 0;
+    const spanLength = Math.abs(
+      station(to)[spanAxis] - station(from)[spanAxis],
+    );
+    const seam = (
+      end: number,
+      theta: number,
+      span: number,
+      radial?: number,
+    ) => {
+      const f = end === 0 ? from : to;
+      const [, , , chord, depth] = station(f);
+      const tooth = fractureProfile(theta, 2 + 6 * f + side);
+      const scale = Math.min(chord, spanLength * 1.34);
+      const bite = scale * (0.028 + 0.29 * tooth);
+      const direction = (end === 0 ? 1 : -1) * (vertical ? 1 : side);
+      const weight =
+        radial ??
+        Math.max(
+          0,
+          1 - (Math.abs(span - f) * spanLength) / ((to - from) * scale * 0.63),
+        );
+      const inset =
+        radial === undefined
+          ? bite
+          : T.MathUtils.lerp(scale * 0.37, bite, Math.max(0, radial * 3 - 2));
+      const axial = direction * inset * (radial === undefined ? weight : 1);
+      const pinch = -Math.sin(theta) * depth * (0.05 + 0.33 * tooth) * weight;
+      return new T.Vector4(
+        vertical ? pinch : axial,
+        vertical ? axial : pinch,
+        -Math.cos(theta) * chord * (0.022 - 0.071 * tooth) * weight,
+        radial === undefined ? 0 : 0.035 + radial ** 2 * (0.24 - 0.13 * tooth),
+      );
+    };
+    function skinGeometry(
+      angle: (u: number) => number,
+      span: (v: number) => number,
+      columns: number,
+      offset = 0,
+    ) {
+      const point = (u: number, v: number) => shape(angle(u), span(v), offset);
+      const geometry = surface(point, columns, 14, reverse, (u, v) =>
         surfaceNormal(point, u, v).multiplyScalar(reverse ? -1 : 1),
-      ),
+      );
+      for (const [end, neighbor] of neighbors.entries())
+        if (neighbor >= 0)
+          markFracture(geometry, end, columns, 14, (u, v) =>
+            seam(end, angle(u), span(v)),
+          );
+      return geometry;
+    }
+    const span = (v: number) => T.MathUtils.lerp(from, to, v);
+    put(
+      skinGeometry((u) => u * Math.PI * 2, span, 40),
       color,
     );
-    for (const [f, positive] of [
-      [from, -1],
-      [to, 1],
-    ]) {
+    for (const [end, f] of [from, to].entries()) {
       const [x, y, z] = station(f);
       const center = new V(x, y, z);
       const cap = (u: number, v: number) =>
         center.clone().lerp(shape(u * Math.PI * 2, f), v);
+      const positive = end === 0 ? -1 : 1;
       const facing = new V(
         vertical ? 0 : side * positive,
         vertical ? positive : 0,
         0,
       );
-      put(
-        surface(
-          cap,
-          40,
-          1,
-          vertical ? positive > 0 : side * positive < 0,
-          () => facing,
-        ),
-        f === 1 ? color : 0x79848b,
-        0,
-        0,
-        0,
-        "matte",
+      const exposed = neighbors[end] >= 0;
+      const rows = exposed ? 3 : 1;
+      const geometry = surface(
+        cap,
+        40,
+        rows,
+        vertical ? positive > 0 : side * positive < 0,
+        () => facing,
       );
+      if (exposed)
+        markFracture(geometry, end, 40, rows, (u, v) =>
+          seam(end, u * Math.PI * 2, f, v),
+        );
+      put(geometry, f === 1 ? color : 0x79848b, 0, 0, 0, "matte");
     }
     for (const [lo, hi, color] of panels) {
-      const panel = (u: number, v: number) =>
-        shape(
-          Math.PI * T.MathUtils.lerp(lo, hi, u),
-          T.MathUtils.lerp(from, to, v),
-          r * 0.004,
-        );
       put(
-        surface(panel, 5, 14, reverse, (u, v) =>
-          surfaceNormal(panel, u, v).multiplyScalar(reverse ? -1 : 1),
+        skinGeometry(
+          (u) => Math.PI * T.MathUtils.lerp(lo, hi, u),
+          span,
+          5,
+          r * 0.004,
         ),
         color,
         0,
@@ -659,19 +760,25 @@ export function model(p: Plane) {
       );
     }
     // Narrow hinge seam on the upper surface of the main and tail planes.
-    if (!vertical) {
-      const seam = (u: number, v: number) =>
-        shape(
-          Math.PI * (0.694 + u * 0.009),
-          T.MathUtils.lerp(
-            from + (to - from) * 0.025,
-            to - (to - from) * 0.02,
-            v,
-          ),
+    if (!vertical)
+      put(
+        skinGeometry(
+          (u) => Math.PI * (0.694 + u * 0.009),
+          (v) =>
+            T.MathUtils.lerp(
+              from + (to - from) * 0.025,
+              to - (to - from) * 0.02,
+              v,
+            ),
+          1,
           r * 0.005,
-        );
-      put(surface(seam, 1, 14, reverse), 0x7e8991, 0, 0, 0, "matte");
-    }
+        ),
+        0x7e8991,
+        0,
+        0,
+        0,
+        "matte",
+      );
   }
   const wy = high ? 0.7 * r : jet ? 0 : -0.55 * r;
   const pos = (f: number) =>
@@ -706,9 +813,17 @@ export function model(p: Plane) {
       ];
     };
     for (let j = 0; j < 3; j++) {
-      foil(wing, j / 3, (j + 1) / 3, white, s, false, [
-        [0.72, 0.965, jet ? 0x7a858c : 0xaab6bd],
-      ]);
+      const neighbors = [parent, j < 2 ? parts.length + 1 : -1];
+      foil(
+        wing,
+        j / 3,
+        (j + 1) / 3,
+        white,
+        s,
+        false,
+        [[0.72, 0.965, jet ? 0x7a858c : 0xaab6bd]],
+        neighbors,
+      );
       if (j === 2) {
         const [x, y, z, c] = wing(1);
         if (tipForm) {
@@ -800,7 +915,7 @@ export function model(p: Plane) {
         );
         track.scale.set(r * 0.14, r * 0.15, chord(f) * 0.26);
       }
-      parent = finish("wing", parent, s);
+      parent = finish("wing", parent, s, neighbors);
     }
     const twin = [9, 10, 11, 12, 15].includes(id);
     const ty = [14, 19, 20].includes(id) ? r * 3.23 : r * 0.39;
@@ -828,8 +943,9 @@ export function model(p: Plane) {
       s,
       false,
       [[0.71, 0.97, 0xa9b3b8]],
+      [4],
     );
-    finish("stabilizer", 4, s);
+    finish("stabilizer", 4, s, [4]);
     if (s === 1 || twin) {
       const x = twin
         ? s * w * (id === 12 ? 0.18 : id === 10 ? 0.085 : 0.115)
@@ -842,7 +958,7 @@ export function model(p: Plane) {
         l * (0.178 - 0.123 * f),
         r * (0.25 - 0.191 * f),
       ];
-      foil(fin, 0, 1, blue, s, true);
+      foil(fin, 0, 1, blue, s, true, [], [4]);
       if (!jet && id !== 12 && id !== 13 && id !== 14) {
         for (const face of [-1, 1]) {
           for (const [fraction, color] of [
@@ -868,7 +984,7 @@ export function model(p: Plane) {
           }
         }
       }
-      finish("fin", 4, s);
+      finish("fin", 4, s, [4]);
     }
     if (n === 1 && s === 1) continue;
     for (let k = 0; k < Math.ceil(n / 2); k++) {
@@ -915,6 +1031,15 @@ export function model(p: Plane) {
                     : [1, 4, 5, 16].includes(id)
                       ? 0.71
                       : 0.61);
+      const parent =
+        jet || rear
+          ? 3
+          : small
+            ? 1
+            : parts.findIndex((q) => q.side === s && q.kind === "wing") +
+              Math.floor(f * 3);
+      const mountNeighbors =
+        !jet && !prop && !delta && !rear ? [-1, parent] : [];
       const { put, tube } = tools();
       function nacelle(
         profile: [number, number][],
@@ -1176,6 +1301,8 @@ export function model(p: Plane) {
             white,
             s,
             true,
+            [],
+            mountNeighbors,
           );
         }
         nacelle(
@@ -1287,16 +1414,7 @@ export function model(p: Plane) {
           "paint",
         );
       }
-      finish(
-        "engine",
-        jet || rear
-          ? 3
-          : small
-            ? 1
-            : parts.findIndex((q) => q.side === s && q.kind === "wing") +
-              Math.floor(f * 3),
-        s,
-      );
+      finish("engine", parent, s, mountNeighbors);
     }
   }
   for (const s of [0, 1, -1]) {

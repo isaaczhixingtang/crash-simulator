@@ -272,6 +272,49 @@ test("a severed wing keeps creased skin and sheds chips until a hard second impa
   assert(wing.mesh.visible && !wing.loose && !s.fragments.pieces.length);
 });
 
+test("exposed structural joints tear on both sides and connected joints stay closed", () => {
+  for (const plane of fleet) {
+    const s = new Sim(plane, 0, airport);
+    const [, nose, forwardHull] = s.parts;
+    const show = (part: (typeof s.parts)[number], mask: number) => {
+      assert.equal(part.fractureMask, mask, plane.name);
+      assert.equal(part.mesh.geometry === part.skin, !mask, plane.name);
+      if (!mask) return;
+      const positions = part.mesh.geometry.getAttribute("position").array;
+      const skin = part.skin.getAttribute("position").array;
+      assert(
+        positions.some((value, i) => Math.abs(value - skin[i]) > 0.05),
+        plane.name,
+      );
+      assert(positions.every(Number.isFinite), plane.name);
+    };
+    s.step([], 0, 0, "Cockpit separation");
+    show(nose, 2);
+    show(forwardHull, 1);
+    const positions = forwardHull.mesh.geometry
+      .getAttribute("position")
+      .array.slice();
+    s.reset();
+    assert.equal(nose.mesh.geometry, nose.intact);
+    assert.equal(forwardHull.mesh.geometry, forwardHull.intact);
+    s.step([], 0, 0, "Cockpit separation");
+    assert.deepEqual(
+      forwardHull.mesh.geometry.getAttribute("position").array,
+      positions,
+    );
+
+    s.reset();
+    const root = s.parts.findIndex((part) => part.kind === "wing");
+    const [inner, middle, tip] = s.parts.slice(root, root + 3);
+    s.detach(middle, 20, new T.Vector3(middle.side, 0, 0));
+    s.step([]);
+    assert(s.assemblies.get(middle)?.includes(tip), plane.name);
+    show(inner, 2);
+    show(middle, 1);
+    show(tip, 0);
+  }
+});
+
 test("broadside pressure brakes a wing and can tear it apart while edge-on flight preserves it", () => {
   const s = fresh();
   function fly(angle: number) {
