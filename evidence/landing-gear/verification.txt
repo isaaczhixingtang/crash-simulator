@@ -1,0 +1,107 @@
+
+> crash-simulator@0.0.0 typecheck
+> tsc -b
+
+
+> crash-simulator@0.0.0 test
+> tsx --test scripts/physics.test.ts
+
+✔ 22 unique aircraft launch level with correct engine and gear counts, then climb (2145.010958ms)
+✔ stall, flaps, yaw, roll, mouse steering, throttle and brakes (67.340375ms)
+✔ gear absorbs gentle touchdown and allows rotation (80.250166ms)
+✔ glance bends one wing and leaks fuel, stronger strike severs the joint and rolls aircraft (376.152542ms)
+✔ high energy dive fragments hull, ignites fuel and reproduces trajectories after reset (1915.792458ms)
+✔ city breaks into rubble, reset restores buildings (490.608583ms)
+✔ forest valley terrain and water impact without ignition (1358.126875ms)
+✔ ramp launches gear and sandbox barriers break (265.070042ms)
+✔ touchdown loads distinguish safe landing, nose gear collapse and full breakup (481.419708ms)
+✔ speed, force and contact direction affect debris trajectories (443.738541ms)
+✔ five emergency inputs are deterministic and reset across engine layouts (2360.309416ms)
+✔ fleet breakup stays within the instance budget and settles (2846.90325ms)
+✔ fires burn through their target and leave the other systems intact (191.181875ms)
+✔ a severed wing keeps creased skin and sheds chips until a hard second impact (167.131916ms)
+✔ exposed structural joints tear on both sides and connected joints stay closed (5107.094125ms)
+✔ broadside pressure brakes a wing and can tear it apart while edge-on flight preserves it (321.816458ms)
+✔ a moderate fuselage strike leaves recognizable wreckage while a fast normal impact pulverizes it (193.640125ms)
+✔ a hard runway crash leaves a mix of fractured sections and scattered debris (1263.464417ms)
+✔ a nose-first dive leaves connected wing and tail assemblies through rollout and replay (2059.074333ms)
+✔ surviving skin loses area at the origins of its departing chips and resets (104.280375ms)
+✔ detached geometry and rotated shards contact the terrain at their visible surfaces (158.010292ms)
+✔ wreckage follows sloping terrain across aircraft and shards still sink in water (1210.935125ms)
+✔ eleven new emergencies affect flight and replay across fleet layouts (1849.454708ms)
+✔ emergencies are unavailable after losing their required components or fuel (222.063792ms)
+✔ detached cockpit rejects every pilot command and retains passive flight until impact (1689.899792ms)
+✔ terrain lookahead warns before flat impact and suppresses post-impact alerts (336.63775ms)
+✔ level flight toward rising terrain warns while retreating and normal landings stay quiet (316.917416ms)
+✔ midair collision supports every fleet aircraft, including a matching player model (4838.94625ms)
+✔ recorded collision input reproduces approach, contact and wreckage after reset (557.422958ms)
+✔ landing gear doors, extension, reversal, jam and reset (461.636375ms)
+ℹ tests 30
+ℹ suites 0
+ℹ pass 30
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 34956.9215
+
+> crash-simulator@0.0.0 build
+> tsc -b && vite build
+
+vite v8.4.6 building client environment for production...
+transforming...
+✓ 2259 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                                      0.76 kB │ gzip:  0.38 kB
+dist/assets/inter-vietnamese-600-normal-Cc8MFFhd.woff2               5.10 kB
+dist/assets/inter-vietnamese-500-normal-DOriooB6.woff2               5.11 kB
+dist/assets/inter-greek-ext-500-normal-C4iEst2y.woff2                5.42 kB
+dist/assets/inter-greek-ext-600-normal-DRtmH8MT.woff2                5.43 kB
+dist/assets/barlow-condensed-vietnamese-700-normal-DhIzd8Tb.woff     6.09 kB
+dist/assets/barlow-condensed-vietnamese-800-italic-aDhyDJMT.woff     6.35 kB
+dist/assets/inter-vietnamese-500-normal-mJboJaSs.woff                6.59 kB
+dist/assets/inter-vietnamese-600-normal-BuLX-rYi.woff                6.64 kB
+dist/assets/inter-greek-ext-500-normal-2j5mBUwD.woff                 7.19 kB
+dist/assets/inter-greek-ext-600-normal-B8X0CLgF.woff                 7.21 kB
+dist/assets/barlow-condensed-vietnamese-700-normal-DYeBwlKR.woff2    7.63 kB
+dist/assets/barlow-condensed-vietnamese-800-italic-DdsBx9lY.woff2    7.88 kB
+dist/assets/inter-cyrillic-500-normal-BasfLYem.woff2                 7.90 kB
+dist/assets/inter-greek-500-normal-BIZE56-Y.woff2                    7.92 kB
+dist/assets/inter-greek-600-normal-plRanbMR.woff2                    7.94 kB
+dist/assets/inter-cyrillic-600-normal-CWCymEST.woff2                 7.97 kB
+dist/assets/inter-cyrillic-600-normal-4D_pXhcN.woff                  9.93 kB
+dist/assets/inter-cyrillic-500-normal-CxZf_p3X.woff                  9.94 kB
+dist/assets/inter-greek-500-normal-Xzm54t5V.woff                     9.98 kB
+dist/assets/inter-greek-600-normal-BZpKdvQh.woff                    10.03 kB
+dist/assets/inter-cyrillic-ext-500-normal-B0yAr1jD.woff2            10.43 kB
+dist/assets/inter-cyrillic-ext-600-normal-Dfes3d0z.woff2            10.48 kB
+dist/assets/barlow-condensed-latin-ext-700-normal-BIHFfxf0.woff     11.98 kB
+dist/assets/barlow-condensed-latin-ext-800-italic-Ca7Cun8E.woff     12.75 kB
+dist/assets/inter-cyrillic-ext-500-normal-BmqWE9Dz.woff             13.45 kB
+dist/assets/inter-cyrillic-ext-600-normal-Bcila6Z-.woff             13.46 kB
+dist/assets/barlow-condensed-latin-ext-700-normal-CwuXbfVR.woff2    14.64 kB
+dist/assets/barlow-condensed-latin-ext-800-italic-BbzArEj4.woff2    15.19 kB
+dist/assets/barlow-condensed-latin-700-normal-Dmwat-ge.woff         18.82 kB
+dist/assets/barlow-condensed-latin-800-italic-B5BpsPSY.woff         20.56 kB
+dist/assets/barlow-condensed-latin-700-normal-v1xN8_Wq.woff2        22.44 kB
+dist/assets/barlow-condensed-latin-800-italic-Cnej2eWp.woff2        23.78 kB
+dist/assets/inter-latin-500-normal-Cerq10X2.woff2                   24.27 kB
+dist/assets/inter-latin-600-normal-LgqL8muc.woff2                   24.45 kB
+dist/assets/inter-latin-600-normal-CiBQ2DWP.woff                    31.26 kB
+dist/assets/inter-latin-500-normal-BL9OpVg8.woff                    31.28 kB
+dist/assets/inter-latin-ext-500-normal-CV4jyFjo.woff2               36.02 kB
+dist/assets/inter-latin-ext-600-normal-D2bJ5OIk.woff2               36.26 kB
+dist/assets/inter-latin-ext-500-normal-BxGbmqWO.woff                48.49 kB
+dist/assets/inter-latin-ext-600-normal-CIVaiw4L.woff                48.66 kB
+dist/assets/index-CbfQUdrr.css                                      14.00 kB │ gzip:  3.52 kB
+dist/assets/index-CI4Qf4SG.js                                      111.10 kB │ gzip: 41.05 kB
+dist/assets/three-core-WXxv_IC9.js                                 199.58 kB │ gzip: 53.92 kB
+dist/assets/react-Bw-NiJ2T.js                                      217.57 kB │ gzip: 68.01 kB
+dist/assets/webgl-64VaTZ6s.js                                      359.32 kB │ gzip: 85.90 kB
+
+✓ built in 468ms
+
+> crash-simulator@0.0.0 lint
+> oxlint
+

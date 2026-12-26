@@ -54,6 +54,9 @@ export class Sim {
   yaw = 0;
   throttle = 0.66;
   gear = false;
+  // A single reversible timeline: doors open first, then the struts extend.
+  gearProgress = 0;
+  gearDoors: { part: Part; hinge: T.Group; side: number }[] = [];
   flaps = false;
   brake = false;
   stall = false;
@@ -293,6 +296,23 @@ export class Sim {
     this.map = map;
     this.parts = model(p);
     this.env = env;
+    for (const part of this.parts.filter((q) => q.kind === "gear")) {
+      for (const side of [-1, 1]) {
+        const hinge = new T.Group();
+        const door = new T.Mesh(
+          new T.BoxGeometry(p.r * 0.46, p.r * 0.065, p.r * 1.15),
+          new T.MeshStandardMaterial({
+            color: 0xcbd1d4,
+            roughness: 0.55,
+            metalness: 0.2,
+          }),
+        );
+        door.position.x = -side * p.r * 0.23;
+        hinge.add(door);
+        this.gearDoors.push({ part, hinge, side });
+        this.root.add(hinge);
+      }
+    }
     this.root.add(
       ...this.parts.map((q) => q.mesh),
       this.fx,
@@ -313,6 +333,7 @@ export class Sim {
       yaw: 0,
       throttle: 0.66,
       gear: false,
+      gearProgress: 0,
       flaps: false,
       brake: false,
       stall: false,
@@ -342,6 +363,14 @@ export class Sim {
       o.broken = false;
       if (o.mesh) o.mesh.visible = true;
     }
+    for (const { part, hinge, side } of this.gearDoors) {
+      hinge.visible = true;
+      hinge.position
+        .copy(part.home)
+        .add(new V(side * this.p.r * 0.46, this.p.r * 0.95, 0))
+        .add(this.pos);
+      hinge.rotation.set(0, 0, 0);
+    }
     for (const q of this.parts) {
       if (q.mesh.geometry !== q.skin) q.mesh.geometry.dispose();
       if (q.skin !== q.intact) q.skin.dispose();
@@ -355,6 +384,7 @@ export class Sim {
       q.mesh.visible = q.kind !== "gear";
       q.mesh.position.copy(q.home).add(this.pos);
       q.mesh.rotation.set(0, 0, 0);
+      q.mesh.scale.set(1, 1, 1);
     }
   }
   emit(pos: T.Vector3, type: string, count: number, power = 1) {
@@ -640,6 +670,13 @@ export class Sim {
       p = this.p;
     if (down("g") && !this.events.has("Landing gear jam"))
       this.gear = !this.gear;
+    if (!this.events.has("Landing gear jam")) {
+      this.gearProgress = clamp(
+        this.gearProgress + ((this.gear ? 1 : -1) * dt) / 3,
+        0,
+        1,
+      );
+    }
     const flapAsymmetry = this.events.has("Flap asymmetry");
     if (down("f") && !flapAsymmetry) this.flaps = !this.flaps;
     const flapOn = (side: number) => (flapAsymmetry ? side === 1 : this.flaps);
@@ -783,11 +820,42 @@ export class Sim {
       this.vel.y = support > floor ? speed * 0.31 : 0;
       this.ground = true;
     }
+    const gearExtension = clamp((this.gearProgress - 0.25) / 0.75, 0, 1);
+    const doorOpening = clamp(this.gearProgress / 0.25, 0, 1);
+    for (const { part, hinge, side } of this.gearDoors) {
+      hinge.visible = !part.loose && !this.parts[part.parent].loose;
+      hinge.position
+        .copy(part.home)
+        .add(new V(side * p.r * 0.46, p.r * 0.95, 0))
+        .applyQuaternion(rot)
+        .add(this.pos);
+      hinge.quaternion.copy(rot);
+      hinge.rotateZ(side * doorOpening * Math.PI * 0.46);
+    }
     for (const q of this.parts) {
       if (q.loose) continue;
-      q.mesh.visible = q.kind !== "gear" || this.gear;
+      q.mesh.visible = q.kind !== "gear" || gearExtension > 0;
       q.mesh.position.copy(q.home).applyQuaternion(rot).add(this.pos);
       q.mesh.quaternion.copy(rot);
+      if (q.kind === "gear") {
+        // Rotate around the strut mount, keeping the wheels round as they swing out.
+        const pivot = new V(
+          0,
+          -p.r * (q.side ? 0.56 : 0.63) - q.home.y,
+          p.r * 0.12,
+        );
+        const fold = new T.Quaternion().setFromAxisAngle(
+          new V(1, 0, 0),
+          ((1 - gearExtension) * Math.PI) / 2,
+        );
+        q.mesh.position.add(
+          pivot
+            .clone()
+            .sub(pivot.clone().applyQuaternion(fold))
+            .applyQuaternion(rot),
+        );
+        q.mesh.quaternion.multiply(fold);
+      }
       if (q.kind === "wing") {
         const bend =
           q.side *
