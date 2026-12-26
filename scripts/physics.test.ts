@@ -712,13 +712,17 @@ test("midair collision supports every fleet aircraft, including a matching playe
       for (let i = 0; i < 270 && encounter.contactTime === undefined; i++)
         s.step([]);
       assert(encounter.contactTime && encounter.contactTime > 1, aircraft.name);
-      assert(s.impact && s.parts.some((part) => part.loose), aircraft.name);
+      assert(
+        s.impact && encounter.strike.part.skin !== encounter.strike.part.intact,
+        aircraft.name,
+      );
       assert(
         s.fragments.pieces.length && s.particles.some((p) => p.type === "fire"),
         aircraft.name,
       );
       assert(
-        encounter.aircraft.parts.some((part) => part.loose),
+        encounter.embedded ||
+          encounter.aircraft.parts.some((part) => part.loose),
         aircraft.name,
       );
       assert(s.pos.y > 50);
@@ -882,4 +886,123 @@ test("higher sink rate and speed accelerate underside damage", () => {
   assert(land(10, 70) > gentle);
   assert(land(1, 120) > gentle);
   s.dispose();
+});
+
+test("Cessna roof strike opens only the struck skin and carries the aircraft through a bank", () => {
+  const s = new Sim(fleet[3], 0, airport);
+  try {
+    s.trigger({ event: "Midair Collision", aircraftId: 17, seed: 6 });
+    const e = s.encounter!;
+    const { part, pos, normal } = e.strike;
+    const probe = (offset: T.Vector3) => {
+      part.mesh.updateMatrixWorld();
+      const axis = normal.clone().applyQuaternion(part.mesh.quaternion);
+      const ray = new T.Raycaster(
+        part.mesh
+          .localToWorld(pos.clone().add(offset))
+          .addScaledVector(axis, 2),
+        axis.negate(),
+        0,
+        3,
+      );
+      return ray.intersectObject(part.mesh, false).length;
+    };
+    assert(normal.y > 0.9 && probe(new T.Vector3()));
+    advance(s, 280);
+    assert(e.embedded);
+    assert.equal(probe(new T.Vector3()), 0);
+    assert(probe(new T.Vector3(0, 0, 6)));
+    assert(
+      s.parts.every(
+        (q) => !q.loose && (q === part || (q.skin === q.intact && q.hp === 1)),
+      ),
+    );
+    assert(s.fragments.pieces.length > 10);
+    const relative = () => part.mesh.worldToLocal(e.aircraft.pos.clone());
+    const before = relative();
+    const occupants = s.cabin!.people;
+    const escaped = occupants.find((h) => h.outside)!;
+    assert(escaped && occupants.some((h) => h.pilot && !h.released));
+    assert(occupants.every((h) => h.part === part || !h.released));
+    const vy = escaped.velocity.y;
+    advance(s, 90, ["arrowright"]);
+    assert(Math.abs(s.roll) > 0.1);
+    part.mesh.updateMatrixWorld();
+    assert(before.distanceTo(relative()) < 1e-5);
+    assert(escaped.velocity.y < vy);
+    s.reset();
+    assert(!s.cabin && !s.encounter && part.skin === part.intact);
+  } finally {
+    s.dispose();
+  }
+});
+
+test("recorded seeds vary approach and actual roof, side, wing and tail contacts", () => {
+  const s = new Sim(fleet[3], 0, airport);
+  try {
+    const locations = new Set<string>();
+    for (const seed of [6, 37000, 69000, 110000]) {
+      s.reset();
+      s.trigger({ event: "Midair Collision", aircraftId: 18, seed });
+      const e = s.encounter!;
+      const { normal, part } = e.strike;
+      locations.add(
+        part.kind === "core" ? (normal.y > 0.8 ? "roof" : "side") : part.kind,
+      );
+      advance(s, 265);
+      assert(e.contactTime && part.skin !== part.intact);
+      assert(s.parts.every((q) => q === part || q.hp === 1));
+    }
+    assert.deepEqual(
+      locations,
+      new Set(["roof", "side", "wing", "stabilizer"]),
+    );
+  } finally {
+    s.dispose();
+  }
+});
+
+test("a lodged light aircraft follows a detached wing until the wing disintegrates", () => {
+  const s = new Sim(fleet[3], 0, airport);
+  try {
+    s.trigger({ event: "Midair Collision", aircraftId: 17, seed: 69000 });
+    advance(s, 275);
+    const e = s.encounter!;
+    const wing = e.strike.part;
+    assert(e.embedded && wing.kind === "wing");
+    assert.equal(e.aircraft.cabin!.people.length, 4);
+    assert.equal(e.aircraft.cabin!.people.filter((h) => h.pilot).length, 1);
+    assert(s.cabin!.people.every((h) => !h.released));
+    const relative = () =>
+      e.aircraft.pos
+        .clone()
+        .sub(wing.mesh.position)
+        .applyQuaternion(wing.mesh.quaternion.clone().invert());
+    const initial = relative();
+    s.detach(wing, 21);
+    advance(s, 12);
+    assert(wing.loose && wing.mesh.visible && e.embedded);
+    assert(relative().distanceTo(initial) < 1e-5);
+    s.shatter(wing, 90, new T.Vector3(0, 1, 0), wing.vel);
+    s.step([]);
+    assert(!e.embedded);
+  } finally {
+    s.dispose();
+  }
+});
+
+test("an intact roof retains occupants even under an outward impulse", () => {
+  const s = new Sim(fleet[3], 0, airport);
+  try {
+    s.trigger({ event: "Midair Collision", aircraftId: 17, seed: 6 });
+    const { part, pos, normal } = s.encounter!.strike;
+    s.cabin!.impulse(part, pos, normal, 2.5, 60);
+    advance(s, 20);
+    assert(s.cabin!.people.every((h) => !h.released));
+    assert(
+      s.cabin!.people.some((h) => h.pilot && h.pos.distanceTo(h.seat) > 0),
+    );
+  } finally {
+    s.dispose();
+  }
 });

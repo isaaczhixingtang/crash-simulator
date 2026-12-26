@@ -182,6 +182,7 @@ export function tear(
   damage: number,
   rand: () => number,
   bellyRadius = 0,
+  strike?: { pos: T.Vector3; normal: T.Vector3; radius: number },
 ) {
   const geometry = q.mesh.geometry;
   const sampler = new MeshSurfaceSampler(q.mesh).build();
@@ -197,20 +198,29 @@ export function tear(
     0.12,
     Math.min(q.radius * 0.28, Math.max(q.size.x, q.size.y, q.size.z) * 0.055),
   );
-  for (let i = 0; i < (bellyRadius ? 1 : 4 + Math.floor(damage * 4)); i++) {
+  for (
+    let i = 0;
+    i < (bellyRadius || strike ? 1 : 4 + Math.floor(damage * 4));
+    i++
+  ) {
     const pos = new T.Vector3(),
       normal = new T.Vector3(),
       color = new T.Color();
     // Sample actual remaining skin so successive cuts follow the airframe contour.
     let attempts = 0;
-    do {
-      sampler.sample(pos, normal, color);
-      if (++attempts > 120) return [];
-    } while (
-      bellyRadius &&
-      (pos.y > -q.radius * (bellyRadius > q.radius * 0.5 ? 0.46 : 0.69) ||
-        normal.y > -0.35)
-    );
+    if (strike) {
+      pos.copy(strike.pos);
+      normal.copy(strike.normal);
+      color.set(0xc6d2da);
+    } else
+      do {
+        sampler.sample(pos, normal, color);
+        if (++attempts > 120) return [];
+      } while (
+        bellyRadius &&
+        (pos.y > -q.radius * (bellyRadius > q.radius * 0.5 ? 0.46 : 0.69) ||
+          normal.y > -0.35)
+      );
     normal.normalize();
     const u = new T.Vector3()
       .crossVectors(
@@ -221,7 +231,8 @@ export function tear(
       )
       .normalize();
     const v = new T.Vector3().crossVectors(normal, u).normalize();
-    const radius = bellyRadius || scale * (0.7 + rand() * 0.7);
+    const radius =
+      strike?.radius || bellyRadius || scale * (0.7 + rand() * 0.7);
     const planes: T.Plane[] = [];
     for (let j = 0; j < 6; j++) {
       const a = (j * Math.PI) / 3;
@@ -234,10 +245,43 @@ export function tear(
     // Cut through both skins of thin plates, but keep hull damage local.
     const depth = surface(q)
       ? q.size.length()
-      : radius * (bellyRadius ? 0.6 : 0.24);
+      : radius * (strike || bellyRadius ? 0.6 : 0.24);
     planes.push(new T.Plane(normal, depth - normal.dot(pos)));
     planes.push(new T.Plane(normal.clone().negate(), depth + normal.dot(pos)));
     holes.push({ pos, normal, color, radius, planes });
+    // Narrow, tapering splits running out from the corners of the puncture.
+    if (strike)
+      for (let j = 0; j < 6; j++) {
+        const a = ((j + 0.5) * Math.PI) / 3;
+        const along = u
+          .clone()
+          .multiplyScalar(Math.cos(a))
+          .addScaledVector(v, Math.sin(a));
+        const across = normal.clone().cross(along);
+        const end = radius * (1.27 + rand() * 0.36);
+        const tip = pos.clone().addScaledVector(along, end);
+        const sides = [-1, 1].map((sign) =>
+          new T.Plane().setFromNormalAndCoplanarPoint(
+            across
+              .clone()
+              .multiplyScalar(sign)
+              .addScaledVector(along, -0.095)
+              .normalize(),
+            tip,
+          ),
+        );
+        holes.push({
+          pos: pos.clone().addScaledVector(along, radius),
+          normal,
+          color,
+          radius: radius * 0.15,
+          planes: [
+            ...sides,
+            new T.Plane().setFromNormalAndCoplanarPoint(along, pos),
+            ...planes.slice(-2),
+          ],
+        });
+      }
   }
   type Vertex = {
     p: T.Vector3;
@@ -282,14 +326,41 @@ export function tear(
     normals: number[] = [],
     colors: number[] = [],
     finishes: number[] = [];
+  // Curl the clipped edges into uneven metal lips. Use position-based noise
+  // so duplicated vertices on adjacent triangles stay welded.
+  function curl(x: Vertex) {
+    if (!strike) return;
+    const delta = x.p.clone().sub(strike.pos);
+    const depth = delta.dot(strike.normal);
+    const radius = strike.radius;
+    if (Math.abs(depth) > radius * 0.6) return;
+    const distance = delta.projectOnPlane(strike.normal).length() / radius;
+    const weight = T.MathUtils.clamp((1.31 - distance) * 4, 0, 1);
+    if (!weight) return;
+    const phase = (delta.x * 15 + delta.y * 8 + delta.z * 17) / radius;
+    const fold = Math.sin(phase) * Math.cos(phase * 0.47);
+    x.p
+      .addScaledVector(strike.normal, weight * radius * (0.045 + 0.105 * fold))
+      .addScaledVector(delta, weight * 0.085 * Math.sin(phase * 1.6));
+    x.c.multiplyScalar(1 - weight * (0.6 + 0.23 * fold));
+    x.f.set(0.65, 0.31);
+  }
   const emit = (poly: Vertex[]) => {
     for (let i = 2; i < poly.length; i++)
       for (const x of [poly[0], poly[i - 1], poly[i]]) {
-        positions.push(...x.p.toArray());
+        if (strike) {
+          const copy = { ...x, p: x.p.clone(), c: x.c.clone(), f: x.f.clone() };
+          curl(copy);
+          positions.push(...copy.p.toArray());
+          colors.push(...copy.c.toArray());
+          finishes.push(...copy.f.toArray());
+        } else {
+          positions.push(...x.p.toArray());
+          colors.push(...x.c.toArray());
+          finishes.push(...x.f.toArray());
+        }
         fracture.emit(x.fracture);
         normals.push(...x.n.toArray());
-        colors.push(...x.c.toArray());
-        finishes.push(...x.f.toArray());
       }
   };
   const index = geometry.index;
@@ -301,7 +372,7 @@ export function tear(
       const next: Vertex[][] = [];
       for (const polygon of remaining) {
         if (
-          bellyRadius &&
+          (bellyRadius || strike) &&
           hole.planes.some((plane) =>
             polygon.every((v) => plane.distanceToPoint(v.p) < 0),
           )

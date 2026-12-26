@@ -78,7 +78,14 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     },
     emergency(action: EmergencyAction) {
       const event = typeof action === "string" ? action : action.event;
-      if (game.playing && !game.replay && sim.target(event)) pending = action;
+      if (game.playing && !game.replay && sim.target(event))
+        pending =
+          typeof action === "string"
+            ? action
+            : {
+                ...action,
+                seed: action.seed ?? 1 + Math.floor(Math.random() * 2147483646),
+              };
     },
     audio() {
       if (!ctx) {
@@ -258,7 +265,11 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     }
   };
   canvas.onwheel = (e) => {
-    zoom = clamp(zoom + e.deltaY * 0.001, 0.49, 2.6);
+    zoom = clamp(
+      zoom + e.deltaY * 0.001,
+      sim.encounter?.contactTime ? 0.055 : 0.49,
+      2.6,
+    );
   };
   function tick(now: number) {
     if (
@@ -410,7 +421,8 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       const framing =
         contactTime === undefined
           ? 1
-          : clamp(1 - (sim.time - contactTime) / 1.25, 0, 1);
+          : clamp(1 - (sim.time - contactTime) / 1.25, 0, 1) *
+            clamp((zoom - 0.32) / 0.17, 0, 1);
       if (framing > 0) {
         const heading = Math.atan2(direction.x, direction.z);
         angle += (heading + Math.PI * 0.56 - sim.yaw) * framing;
@@ -420,12 +432,27 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
         dist +=
           Math.max(
             0,
+            (Math.abs(aircraft.pos.y - target.y) * 1.16 +
+              Math.max(width, scale) * 0.25) /
+              0.48 -
+              dist,
             (separation + (scale + width) * 0.57) /
               (0.59 * Math.min(camera.aspect, 1.8)) -
               dist,
           ) * framing;
         target.lerp(aircraft.pos, 0.5 * framing);
+        target.y -= scale * 0.065 * framing;
       }
+    }
+    if (encounter?.contactTime && !wreck && zoom < 0.65) {
+      const { part, pos } = encounter.strike;
+      target.lerp(
+        pos
+          .clone()
+          .applyQuaternion(part.mesh.quaternion)
+          .add(part.mesh.position),
+        clamp((0.65 - zoom) * 3, 0, 1),
+      );
     }
     if (shot) {
       angle = shot.angle;
@@ -445,7 +472,12 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       height(sim.map, camera.position.x, camera.position.z) + 2,
       camera.position.y,
     );
-    if (play) target.y += scale * 0.065 * (wreck ? 1 - crash : 1);
+    if (play)
+      target.y +=
+        (encounter?.contactTime ? Math.min(1, zoom * 2) : 1) *
+        scale *
+        0.065 *
+        (wreck ? 1 - crash : 1);
     camera.lookAt(target);
     if (play && game.gearCamera) {
       const attitude = new T.Quaternion().setFromEuler(
