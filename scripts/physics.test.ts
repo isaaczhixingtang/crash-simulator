@@ -341,3 +341,51 @@ test("a nose-first dive leaves connected wing and tail assemblies through rollou
   assert(!s.assemblies.size && !s.carried.size);
   assert.deepEqual(crash(), first);
 });
+
+test("surviving skin loses area at the origins of its departing chips and resets", async () => {
+  const { buckle, tear } = await import("../src/wreckage");
+  const T = await import("three");
+  const s = fresh();
+  const q = s.parts.find((part) => part.kind === "wing")!;
+  const intact = q.intact;
+  buckle(q, 0.7);
+  const area = (geometry: import("three").BufferGeometry) => {
+    const p = geometry.attributes.position;
+    const a = new T.Vector3(),
+      b = new T.Vector3(),
+      c = new T.Vector3();
+    let sum = 0;
+    for (let i = 0; i < p.count; i += 3) {
+      a.fromBufferAttribute(p, i);
+      b.fromBufferAttribute(p, i + 1);
+      c.fromBufferAttribute(p, i + 2);
+      sum += new T.Triangle(a, b, c).getArea();
+    }
+    return sum;
+  };
+  const before = area(q.mesh.geometry);
+  let seed = 3;
+  const rand = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+  const holes = tear(q, 0.7, rand);
+  assert(area(q.mesh.geometry) < before);
+  s.fragments.scatter(
+    q.mesh,
+    new T.Vector3(),
+    new T.Vector3(0, 1, 0),
+    20,
+    s.p.r,
+    rand,
+    1,
+    holes,
+  );
+  assert.equal(s.fragments.pieces.length, holes.length);
+  holes.forEach((hole, i) => {
+    const expected = hole.pos
+      .clone()
+      .applyQuaternion(q.mesh.quaternion)
+      .add(q.mesh.position);
+    assert(s.fragments.pieces[i].pos.distanceTo(expected) < 1e-8);
+  });
+  s.reset();
+  assert.equal(q.mesh.geometry, intact);
+});

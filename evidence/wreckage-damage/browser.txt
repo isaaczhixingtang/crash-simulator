@@ -1,0 +1,18 @@
+emergencies-button [ '' ]
+emergencies-menu [ '' ]
+wing-break [ 'Wing break' ]
+Wing break activation and restart OK
+engine-failure [ 'Engine failure · 1/2 engines online' ]
+Engine failure activation and restart OK
+engine-fire [ 'Engine fire · 1/2 engines online' ]
+emergency-replay [ 'REPLAY　Engine fire · 1/2 engines online' ]
+Engine fire activation and restart OK
+cabin-fire [ 'Cabin fire' ]
+Cabin fire activation and restart OK
+cargo-explosion [ 'Cargo explosion' ]
+Cargo explosion activation and restart OK
+impact-gentle [ 'GROUND' ]
+impact-moderate [ 'STRUCTURAL FAILURE' ]
+impact-severe [ 'STRUCTURAL FAILURE' ]
+impact-debris [ 'STRUCTURAL FAILURE' ]
+239 frames recorded

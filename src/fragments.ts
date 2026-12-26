@@ -39,11 +39,17 @@ export class Fragments {
     radius: number,
     rand: () => number,
     fraction = 1,
+    origins?: {
+      pos: T.Vector3;
+      normal: T.Vector3;
+      color: T.Color;
+      radius: number;
+    }[],
   ) {
     const energy = Math.min(1, (power + velocity.length() * 0.14) / 115);
     const count = Math.min(
       limit - this.pieces.length,
-      Math.round((18 + energy * 68) * fraction),
+      origins ? origins.length : Math.round((18 + energy * 68) * fraction),
     );
     if (!count) return;
     // Sample painted surfaces by area so fine details don't dominate the debris.
@@ -56,7 +62,11 @@ export class Fragments {
       .addScaledVector(normal, -1.22 * Math.min(0, velocity.dot(normal)));
     for (let i = 0; i < count; i++) {
       const pos = new T.Vector3();
-      sampler.sample(pos, surface, color);
+      if (origins) {
+        pos.copy(origins[i].pos);
+        surface.copy(origins[i].normal);
+        color.copy(origins[i].color);
+      } else sampler.sample(pos, surface, color);
       pos.applyQuaternion(mesh.quaternion).add(mesh.position);
       const vel = impulse
         .clone()
@@ -67,8 +77,9 @@ export class Fragments {
           energy * 50,
         )
         .addScaledVector(normal, energy * rand() * 12);
-      const width =
-        radius * (0.18 + rand() ** 2 * 0.64) * (1.27 - 0.57 * energy);
+      const width = origins
+        ? origins[i].radius * 1.5
+        : radius * (0.18 + rand() ** 2 * 0.64) * (1.27 - 0.57 * energy);
       const size = new T.Vector3(
         width,
         width * (0.06 + 0.24 * rand()),
