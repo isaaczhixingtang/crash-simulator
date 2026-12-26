@@ -631,7 +631,7 @@ export class Sim {
       burst: 0,
       seed: 1,
     });
-    this.pos.set(0, this.map === 1 ? 115 : this.map === 4 ? 53 : 90, 0);
+    this.pos.set(0, this.map === 1 ? 115 : 90, 0);
     this.vel.set(0, 0, -this.p.stall * 1.72);
     this.events.clear();
     this.failed.clear();
@@ -1183,14 +1183,6 @@ export class Sim {
         Math.abs(o.center.x - this.pos.x) < o.size.x / 2 + p.w + 170 &&
         Math.abs(o.center.z - this.pos.z) < o.size.z / 2 + p.l + 170,
     );
-    let support = floor;
-    for (const o of near)
-      if (
-        o.ramp &&
-        Math.abs(this.pos.x - o.center.x) < o.size.x / 2 &&
-        Math.abs(this.pos.z - o.center.z) < o.size.z / 2
-      )
-        support = o.size.y * (0.5 + (o.center.z - this.pos.z) / o.size.z);
     const wet = this.map === 3 && floor === 0;
     const supported = this.supportingGear;
     const clearance =
@@ -1216,14 +1208,14 @@ export class Sim {
       clearance + 0.3 * p.l * Math.abs(Math.sin(this.pitch));
     const skid =
       controlled &&
-      this.pos.y <= support + contactHeight + (this.belly ? p.r * 0.3 : 0.04);
+      this.pos.y <= floor + contactHeight + (this.belly ? p.r * 0.3 : 0.04);
     if (skid) {
       if (!this.belly) {
         this.sink = Math.max(0, -this.vel.y);
         this.wear = 38 + this.sink * 9;
         this.touchdown = this.time;
       }
-      this.pos.y = support + contactHeight;
+      this.pos.y = floor + contactHeight;
       this.vel.y = 0;
       this.ground = true;
     }
@@ -1232,7 +1224,7 @@ export class Sim {
       !wet &&
       !skid &&
       supported &&
-      this.pos.y <= support + p.r * 2.7 &&
+      this.pos.y <= floor + p.r * 2.7 &&
       this.vel.y >= -12 &&
       this.vel.y <= 0.05 &&
       Math.abs(this.roll) < 0.13 &&
@@ -1249,8 +1241,8 @@ export class Sim {
         noseGear.mesh.visible = true;
         this.hit(noseGear, -this.vel.y * 1.8 + speed * 0.07);
       }
-      this.pos.y = support + p.r * 2.7;
-      this.vel.y = support > floor ? speed * 0.31 : 0;
+      this.pos.y = floor + p.r * 2.7;
+      this.vel.y = 0;
       this.ground = true;
       if (!this.touchdown) this.touchdown = this.time;
     }
@@ -1312,7 +1304,7 @@ export class Sim {
         if (q.loose || !q.mesh.visible) continue;
         if (
           (q.kind === "engine" || q.kind === "gear") &&
-          q.mesh.position.y - q.radius <= support + 0.04
+          q.mesh.position.y - q.radius <= floor + 0.04
         )
           this.detach(q, 14 + speed * 0.14);
       }
@@ -1403,7 +1395,7 @@ export class Sim {
       } else if (
         x.y - q.radius <= h + 0.04 &&
         !(this.ground && q.kind === "gear") &&
-        !(controlled && !water && h <= support + 0.04)
+        !(controlled && !water && h <= floor + 0.04)
       ) {
         const normal =
           this.map === 2 || (this.map === 3 && !water)
@@ -1427,7 +1419,6 @@ export class Sim {
         for (const o of near) {
           if (
             o.broken ||
-            o.ramp ||
             x.y > o.center.y + o.size.y / 2 + q.radius ||
             x.y < o.center.y - o.size.y / 2 - q.radius ||
             Math.abs(x.z - o.center.z) > o.size.z / 2 + q.radius ||

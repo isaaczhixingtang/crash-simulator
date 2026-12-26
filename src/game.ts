@@ -508,6 +508,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     flash.position.copy(sim.pos);
     flash.intensity = sim.burst * 7800;
     sim.drawFx();
+    sim.env.updateTraffic?.(sim.time);
     renderer.render(scene, camera);
     if (play && now - lastUpdate > 80) {
       lastUpdate = now;

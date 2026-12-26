@@ -1,28 +1,14 @@
+import { extent, segments, terrainHeight } from "./terrain";
+import { traffic } from "./traffic";
 import { mission } from "./history";
 import { elevation, scenery } from "./locations";
 import * as T from "three";
 import { batch, builder, V } from "./fleet";
-export const maps = ["Airport", "City", "Mountains", "Islands", "Sandbox"];
+export const maps = ["Airport", "City", "Mountains", "Islands"];
 export function height(i: number, x: number, z: number) {
   const c = mission(i);
   if (c) return elevation(c, x, z);
-  if (i === 2)
-    return (
-      (1 - Math.exp((-x * x) / 145000)) *
-        (280 +
-          145 * Math.cos(z * 0.006 + x * 0.007) +
-          85 * Math.sin(x * 0.019 - z * 0.012) +
-          40 * Math.cos(z * 0.032 + x * 0.043)) +
-      18 * Math.sin(z * 0.009) +
-      18
-    );
-  if (i === 3)
-    return Math.max(
-      0,
-      115 * Math.sin(x * 0.005) * Math.cos(z * 0.005) +
-        20 * Math.sin(x * 0.015 + z * 0.013) -
-        47,
-    );
+  if (i === 2 || i === 3) return terrainHeight(i, x, z);
   return 0;
 }
 export function world(i: number) {
@@ -35,7 +21,6 @@ export function world(i: number) {
     center: T.Vector3;
     size: T.Vector3;
     mesh?: ReturnType<typeof batch>;
-    ramp: boolean;
     broken: boolean;
   }[] = [];
   function obstacle(
@@ -46,16 +31,10 @@ export function world(i: number) {
     d: number,
     color: number,
     windows = false,
-    ramp = false,
   ) {
     const g = new T.Group(),
       b = builder(g).box;
-    const body = b(color, 0, 0, 0, w, h, d);
-    if (ramp) {
-      const a = body.geometry.attributes.position;
-      for (let k = 0; k < a.count; k++) if (a.getZ(k) > 0) a.setY(k, -h / 2);
-      body.geometry.computeVertexNormals();
-    }
+    b(color, 0, 0, 0, w, h, d);
     if (windows) {
       for (let y = -h / 2 + 3; y < h / 2; y += 4)
         b(0x34556d, 0, y, 0, w + 0.2, 2.4, d + 0.2);
@@ -72,7 +51,6 @@ export function world(i: number) {
       center: mesh.position.clone(),
       size: new V(w, h, d),
       mesh,
-      ramp,
       broken: false,
     });
   }
@@ -83,10 +61,10 @@ export function world(i: number) {
     return { root, objects };
   }
   const terrain = new T.PlaneGeometry(
-    7000,
-    7000,
-    i === 2 || i === 3 ? 300 : 1,
-    i === 2 || i === 3 ? 300 : 1,
+    extent * 2,
+    extent * 2,
+    i === 2 || i === 3 ? segments : 1,
+    i === 2 || i === 3 ? segments : 1,
   );
   terrain.rotateX(-Math.PI / 2);
   const a = terrain.attributes.position,
@@ -104,14 +82,20 @@ export function world(i: number) {
             ? 0xf5d998
             : 0x139fbe
         : i === 2
-          ? h > 397
+          ? h > 320
             ? 0xeaf2fa
-            : h > 220
+            : h > 170
               ? 0x74786b
               : 0x547744
-          : [0x829154, 0x555e64, 0, 0, 0xaeb6bd][i],
+          : i === 0
+            ? 0x829154
+            : 0x728658,
     );
-    colors.push(...c.multiplyScalar(0.85 + rand() * 0.24).toArray());
+    colors.push(
+      ...c
+        .multiplyScalar(i === 3 && !h ? 0.98 : 0.85 + rand() * 0.24)
+        .toArray(),
+    );
   }
   terrain.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
   terrain.computeVertexNormals();
@@ -120,18 +104,23 @@ export function world(i: number) {
     new T.MeshStandardMaterial({ vertexColors: true, flatShading: true }),
   );
   land.receiveShadow = true;
-  if (i === 0 || i === 4) land.position.y = -0.22;
+  // Separate the grass from paved surfaces at long viewing distances.
+  if (i === 0 || i === 1) land.position.y = -0.22;
   root.add(land);
-  if (i === 0 || i === 4) {
-    box(i === 0 ? 0x424953 : 0x858d94, 0, -0.07, 0, 86, 0.2, 4200);
-    for (const s of [-1, 1]) {
-      box(0xffffff, s * 39, 0.04, 0, 0.45, 0.02, 4200);
-      box(0xffbd37, s * 41, 0.04, 0, 0.15, 0.02, 4200);
-      for (let k = -60; k <= 60; k++) {
-        box(0xf6f6ef, 0, 0.05, k * 33, 0.75, 0.02, 18);
-        box(0xf6f6ef, s * 13, 0.05, k * 330 + 23, 3, 0.02, 29);
-        box(0xffce63, s * 40, 0.3, k * 33, 0.46, 0.56, 0.46);
-      }
+  let updateTraffic;
+  if (i === 0 || i === 1) {
+    const runway = i === 0 ? 0 : 1260;
+    box(0x424953, runway, -0.07, 0, 86, 0.2, 4200);
+    for (let k = -60; k <= 60; k++)
+      box(0xf6f6ef, runway, 0.05, k * 33, 0.75, 0.02, 18);
+    for (const sign of [-1, 1]) {
+      box(0xffffff, runway + sign * 39, 0.04, 0, 0.45, 0.02, 4200);
+      for (let k = -6; k <= 6; k++)
+        box(0xf6f6ef, runway + sign * 13, 0.05, k * 330 + 23, 3, 0.02, 29);
+      for (let k = -60; k <= 60; k++)
+        box(0xffce63, runway + sign * 40, 0.3, k * 33, 0.46, 0.56, 0.46);
+      for (let j = -5; j <= 5; j++)
+        box(0xffffff, runway + j * 5, 0.05, sign * 2050, 2, 0.02, 32);
     }
     if (i === 0) {
       box(0x747b7f, -140, -0.1, 0, 198, 0.23, 2700);
@@ -167,45 +156,123 @@ export function world(i: number) {
           0.002,
           rand() * 16,
         );
-    } else {
-      for (let j = -25; j <= 25; j++) {
-        box(0xe3e7e9, j * 25, 0.07, 0, 0.12, 0.02, 2800);
-        box(0xe3e7e9, 0, 0.07, j * 50, 1500, 0.02, 0.18);
-      }
-      for (let k = 0; k < 7; k++) {
-        const z = -340 - k * 310;
-        obstacle(k % 2 ? 45 : 0, z, 48, 22, 75, 0xff6921, false, true);
-        for (let j = -3; j <= 3; j++)
-          obstacle(
-            j * 22,
-            z - 150,
-            18,
-            30 + Math.abs(j) * 32,
-            14,
-            j % 2 ? 0xf07825 : 0xe7e6dd,
-          );
+      // Villages on either side of the airfield, outside the apron and approaches.
+      for (const side of [-1, 1])
+        for (let row = 0; row < 4; row++) {
+          const x = side * ((side < 0 ? 310 : 150) + row * 215);
+          box(0x636566, x, 0, 0, 10, 0.04, 3750);
+          for (let k = -30; k <= 30; k++) {
+            if (rand() < 0.32) continue;
+            const dir = rand() < 0.5 ? -1 : 1,
+              h = 6 + rand() * 4,
+              z = k * 60 + rand() * 14,
+              cx = x + dir * 28;
+            box(0xdacdb6, cx, h / 2, z, 21, h, 16);
+            const roof = put(
+              new T.ConeGeometry(1, 6, 4),
+              [0xb04c33, 0x794342, 0x4d6171][Math.abs(k) % 3],
+              cx,
+              h + 3,
+              z,
+            );
+            roof.geometry.rotateY(Math.PI / 4).scale(17, 1, 13);
+            box(0x69452d, cx - dir * 10.6, 2, z, 0.3, 4, 2);
+            for (const dz of [-5, 5])
+              box(0x34556d, cx, h * 0.55, z + dz, 21.3, 2.4, 3);
+            box(0xc6baa0, x + dir * 11, 0.02, z, 12, 0.04, 4);
+            objects.push({
+              center: new V(cx, (h + 3) / 2, z),
+              size: new V(21, h + 3, 16),
+              broken: false,
+            });
+          }
+        }
+      for (let j = 0; j < 2200; j++) {
+        const side = rand() < 0.5 ? -1 : 1,
+          offset = rand() * 1300 - 60,
+          x = side * ((side < 0 ? 310 : 150) + offset);
+        if (
+          offset < 700 &&
+          Math.abs(offset - Math.round(offset / 215) * 215) < 46
+        )
+          continue;
+        const z = rand() * 4200 - 2100,
+          t = 9 + rand() * 14;
+        box(0x664730, x, t * 0.25, z, 1.4, t * 0.5, 1.4);
+        put(
+          new T.IcosahedronGeometry(t * 0.36),
+          rand() < 0.5 ? 0x376734 : 0x577b34,
+          x,
+          t * 0.65,
+          z,
+        );
+        objects.push({
+          center: new V(x, t * 0.5, z),
+          size: new V(t * 0.48, t, t * 0.48),
+          broken: false,
+        });
       }
     }
   }
   if (i === 1) {
-    for (let j = -5; j <= 5; j++)
-      for (let k = -12; k <= 4; k++) {
-        const x = j * 97,
-          z = k * 111;
+    // Terminal, apron and access road on the east side of the street grid.
+    box(0x94999a, 1120, -0.1, 0, 198, 0.23, 1900);
+    for (let k = -6; k <= 6; k++)
+      obstacle(1075, k * 140, 70, 19, 95, 0xd6dce0, true);
+    obstacle(1150, -160, 16, 57, 16, 0xd6dee4, true);
+    tube(0x273b51, 1150, 58, -160, 19, 14, 9, 8).rotation.x = 0;
+    tube(0xe1e4ec, 1150, 64, -160, 20, 20, 3, 8).rotation.x = 0;
+    box(0xffffff, 1150, 72, -160, 1, 15, 1);
+    for (let j = -9; j <= 8; j++) {
+      const x = j * 120 + 60,
+        freeway = j === 2 || j === -6;
+      box(0x393f47, x, 0, -277.5, freeway ? 36 : 16, 0.08, 2680);
+      box(
+        freeway ? 0x94a77a : 0xffce63,
+        x,
+        0.05,
+        -277.5,
+        freeway ? 3 : 0.38,
+        0.02,
+        2664,
+      );
+      if (freeway)
+        for (const side of [-1, 1]) {
+          box(0xffffff, x + side * 16, 0.05, -277.5, 0.45, 0.02, 2664);
+          for (let k = -80; k <= 52; k++)
+            box(0xffffff, x + side * 9, 0.05, k * 20, 0.4, 0.02, 10);
+        }
+      if (j === -9) continue;
+      for (let k = -14; k <= 9; k++) {
+        const z = k * 111,
+          cx = j * 120;
         if (!j && k > -5) continue;
+        const downtown = Math.hypot(cx, z + 580) < 680;
+        box(0xa6a59c, cx, 0, z, 80, 0.16, 90);
+        if ((j || k !== -5) && rand() < 0.08) continue;
+        const h =
+          !j && k === -5
+            ? 165
+            : downtown
+              ? 48 + rand() * 154
+              : 14 + rand() * 53;
         obstacle(
-          x,
+          cx,
           z,
-          42 + rand() * 26,
-          28 + rand() * 168,
-          52,
-          [0xc4ced3, 0x9babb3, 0xdac9af][Math.floor(rand() * 3)],
+          44 + rand() * 24,
+          h,
+          42 + rand() * 28,
+          [0xc4ced3, 0x9babb3, 0xdac9af, 0xb78569][Math.floor(rand() * 4)],
           true,
         );
-        box(0x94999a, x, 0.02, z, 82, 0.2, 90);
       }
-    for (let j = -5; j <= 5; j++)
-      box(0xffcc56, j * 97 + 48, 0.04, -450, 0.38, 0.05, 2000);
+    }
+    for (let k = -15; k <= 9; k++) {
+      const z = k * 111 + 55.5;
+      box(0x393f47, 0, 0, z, 2056, 0.07, 16);
+      box(0xffce63, 0, 0.04, z, 2040, 0.01, 0.4);
+    }
+    updateTraffic = traffic(root);
   }
   if (i === 2 || i === 3) {
     for (let j = 0; j < 3800; j++) {
@@ -224,7 +291,6 @@ export function world(i: number) {
       objects.push({
         center: new V(x, h + t * 0.4, z),
         size: new V(t * 0.22, t, t * 0.22),
-        ramp: false,
         broken: false,
       });
     }
@@ -240,21 +306,10 @@ export function world(i: number) {
           0.39,
         );
   }
-  if (i !== 3)
-    for (let k = 0; k < 100; k++) {
-      const t = k * 2.4;
-      put(
-        new T.ConeGeometry(380 + rand() * 530, 210 + rand() * 340, 7),
-        0x637d91,
-        Math.cos(t) * 2700,
-        -55,
-        Math.sin(t) * 2700,
-      );
-    }
   const mesh = batch(fixed);
   mesh.castShadow = false;
   root.add(mesh);
-  return { root, objects };
+  return { root, objects, updateTraffic };
 }
 export function sky(scene: T.Scene) {
   scene.background = new T.Color(0xb7d4e9);

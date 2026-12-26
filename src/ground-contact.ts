@@ -17,10 +17,10 @@ export function groundCorrection(
 ) {
   const vertices = geometry.attributes.position;
   let correction = -Infinity;
-  // Airport, city and sandbox have a constant terrain height of zero.
+  // Airport and city have a constant terrain height of zero.
   // Keep the Y component of Vector3.applyQuaternion in the same arithmetic
   // order so even grazing contacts and deterministic replays stay identical.
-  if (map === 0 || map === 1 || map === 4) {
+  if (map === 0 || map === 1) {
     const { x, y, z, w } = rotation;
     for (let i = 0; i < vertices.count; i += stride) {
       const vx = vertices.getX(i) * scale.x;
