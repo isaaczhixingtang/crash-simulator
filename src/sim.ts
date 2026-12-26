@@ -1,3 +1,5 @@
+import { mission } from "./history";
+import { activate, configure } from "./recovery";
 import { fractureGeometry } from "./fracture";
 import { airflow, buckle, tear } from "./wreckage";
 import { plume } from "./effects";
@@ -294,7 +296,7 @@ export class Sim {
   constructor(p: Plane, map: number, env = world(map)) {
     this.p = p;
     this.map = map;
-    this.parts = model(p);
+    this.parts = model(p, mission(map));
     this.env = env;
     for (const part of this.parts.filter((q) => q.kind === "gear")) {
       for (const side of [-1, 1]) {
@@ -322,10 +324,17 @@ export class Sim {
     this.rubble.frustumCulled = false;
     this.reset();
   }
+  filmFrame = -1;
+  holdTime = 0;
+  emergencyActive = false;
+  touchdown = 0;
   rand() {
     return (this.seed = (this.seed * 16807) % 2147483647) / 2147483647;
   }
   reset() {
+    this.filmFrame = -1;
+    this.holdTime = 0;
+    this.touchdown = 0;
     this.clearEncounter();
     Object.assign(this, {
       pitch: 0,
@@ -386,6 +395,8 @@ export class Sim {
       q.mesh.rotation.set(0, 0, 0);
       q.mesh.scale.set(1, 1, 1);
     }
+    const c = mission(this.map);
+    if (c) configure(this, c);
   }
   emit(pos: T.Vector3, type: string, count: number, power = 1) {
     for (let j = 0; j < count; j++) {
@@ -663,6 +674,27 @@ export class Sim {
     }
   }
   step(keys: string[], mx = 0, my = 0, event?: EmergencyAction) {
+    const c = mission(this.map);
+    if (
+      c &&
+      !this.emergencyActive &&
+      (c.groundStart ? -this.pos.z >= 320 : this.time >= c.onset)
+    )
+      // On the runway this cue is the warning, before contact with the hazard.
+      if (c.groundStart) this.emergencyActive = true;
+      else activate(this, c);
+    const hazard = this.emergencyActive ? c?.hazard : undefined;
+    if (c && !this.ground) {
+      if (
+        hazard === "trim" &&
+        c &&
+        this.time - c.onset < 13 &&
+        (this.time - c.onset) % 5 < 1.2
+      )
+        this.pitch -= 0.035 * dt;
+      if (hazard === "shift") this.pitch += dt * 0.012;
+      if (hazard === "pylons") this.roll -= 0.012 * dt;
+    }
     if (event) this.trigger(event);
     this.updateFractures();
     const pilot = !this.controlsLost,
@@ -688,12 +720,23 @@ export class Sim {
       1,
     );
     this.brake = !!down("b");
+    if (c?.groundStart)
+      this.holdTime =
+        this.brake && this.throttle === 0 && this.vel.length() < 0.1
+          ? this.holdTime + dt
+          : 0;
     const live = (k: string) =>
       this.parts.filter((q) => q.kind === k && !q.loose);
     const wings = live("wing"),
       asym = wings.reduce((a, q) => a + q.side, 0);
     const rate =
-      clamp(28 / p.l, 0.53, 1.7) * (p.type === "Military" ? 1.48 : 1);
+      (hazard === "hydraulics" || hazard === "fatigue"
+        ? 0.28
+        : hazard === "smoke" || hazard === "shift"
+          ? 0.62
+          : 1) *
+      clamp(28 / p.l, 0.53, 1.7) *
+      (p.type === "Military" ? 1.48 : 1);
     const speed = Math.hypot(this.vel.x, this.vel.z);
     const flapFraction = (Number(flapOn(-1)) + Number(flapOn(1))) / 2;
     const vs = p.stall * (1 - 0.19 * flapFraction);
@@ -717,7 +760,11 @@ export class Sim {
     this.pitch = clamp(
       this.pitch +
         dt *
-          ((rate * 0.52 * elevator * live("stabilizer").length) / 2 -
+          ((rate *
+            (c?.water ? 0.16 : c && !c.groundStart ? 0.24 : 0.52) *
+            elevator *
+            live("stabilizer").length) /
+            2 -
             (this.stall ? 0.28 : 0) +
             (turbulence ? 0.44 * Math.sin(this.time * 8.3) : 0) -
             (this.ground && !elevator ? this.pitch * 6 : 0)),
@@ -753,10 +800,33 @@ export class Sim {
         this.emit(this.parts[3].mesh.position, "leak", 2, 4);
     }
     const thrust =
-      ((this.throttle * this.runningEngines) / p.n) * (this.fuel > 0 ? 1 : 0);
+      (hazard === "ice" || hazard === "tank"
+        ? 0.24
+        : hazard === "spool" && c && this.time < c.onset + 4
+          ? 0.1
+          : 1) *
+      ((this.throttle * this.runningEngines) / p.n) *
+      (this.fuel > 0 ? 1 : 0);
     const drag =
       (speed / p.max) ** 2 * (1 + (this.gear ? 0.7 : 0) + 0.9 * flapFraction) +
-      (this.brake ? (this.ground ? 2.9 : 1) : 0) +
+      (hazard === "breach" || hazard === "cargo" ? 0.085 : 0) +
+      (this.brake
+        ? this.ground
+          ? !c
+            ? 2.9
+            : c.groundStart
+              ? 0.62
+              : hazard === "delay" && this.time - this.touchdown < 3
+                ? 0
+                : hazard === "snow"
+                  ? 0.24
+                  : hazard === "reverse"
+                    ? 0.31
+                    : c.weather
+                      ? 0.45
+                      : 0.85
+          : 1
+        : 0) +
       (this.parts[2].loose ? 0.6 : 0);
     const next = Math.max(
       0,
@@ -778,6 +848,12 @@ export class Sim {
         shear * 12 +
         (turbulence ? 9 * Math.cos(this.time * 4.2) : 0));
     this.pos.addScaledVector(this.vel, dt);
+    if (!this.ground) {
+      if (hazard === "storm")
+        this.pos.x += dt * (1 + Math.sin(this.time * 2) * 3);
+      if (hazard === "tailwind" || hazard === "wet" || hazard === "snow")
+        this.pos.z -= dt * 9;
+    }
     const floor = height(this.map, this.pos.x, this.pos.z);
     this.ground = false;
     const near = this.env.objects.filter(
@@ -819,6 +895,7 @@ export class Sim {
       this.pos.y = support + p.r * 2.7;
       this.vel.y = support > floor ? speed * 0.31 : 0;
       this.ground = true;
+      if (!this.touchdown) this.touchdown = this.time;
     }
     const gearExtension = clamp((this.gearProgress - 0.25) / 0.75, 0, 1);
     const doorOpening = clamp(this.gearProgress / 0.25, 0, 1);
@@ -881,7 +958,8 @@ export class Sim {
       // Keep a ballistic reference for the camera and burning fuel after breakup.
       if (!m.visible && !(q.loose && (q.kind === "core" || q.heat))) continue;
       const h = height(this.map, x.x, x.z),
-        water = this.map === 3 && h === 0;
+        water =
+          (this.map === 3 && h === 0) || (this.filmFrame >= 0 && this.water);
       if (q.loose) {
         if (m.visible) {
           airflow(q, dt);
@@ -907,11 +985,15 @@ export class Sim {
           );
           correction = -Infinity;
           if (x.y < h + reach * 2 + 5) {
+            // A film can advance many physics ticks per render on a wide shot.
+            const stride = this.filmFrame >= 0 ? 32 : 1;
             correction = groundCorrection(
               this.map,
               m.geometry,
               x,
               m.quaternion,
+              undefined,
+              stride,
             );
             for (const member of members) {
               const memberPosition = member.home
@@ -926,6 +1008,8 @@ export class Sim {
                   member.mesh.geometry,
                   memberPosition,
                   m.quaternion,
+                  undefined,
+                  stride,
                 ),
               );
             }
@@ -1022,7 +1106,7 @@ export class Sim {
         this.emit(x, "smoke", 1, 2);
       if (q.heat && this.fuel > 0) {
         if (!q.loose && q.heat === 2) {
-          q.hp -= dt * (q.kind === "engine" ? 0.12 : 0.075);
+          q.hp -= (c ? 0.15 : 1) * dt * (q.kind === "engine" ? 0.12 : 0.075);
           if (q.hp <= 0) this.detach(q, 36, new V(), true);
         }
         this.fuel -= dt * 0.004 * q.heat;

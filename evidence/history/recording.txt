@@ -1,0 +1,12 @@
+start
+catalog
+reconstruction
+terrain-impact
+climb
+emergency
+collision
+aftermath
+before-takeoff
+reject
+Initial climb, trim onset, automatic ground takeover, roll and rejected takeoff passed
+success

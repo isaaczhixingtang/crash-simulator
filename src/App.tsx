@@ -1,3 +1,6 @@
+import { HistoryMode } from "./HistoryMode";
+import { History } from "lucide-react";
+import { mission } from "./history";
 import { useEffect, useReducer, useRef, useState } from "react";
 import {
   TriangleAlert,
@@ -104,6 +107,7 @@ function App() {
     p = s?.p ?? fleet[0],
     map = s?.map ?? 0,
     play = g?.playing,
+    flight = mission(map),
     activeEmergencies = [...(s?.events ?? [])].filter(
       (event) => event !== "Midair Collision",
     );
@@ -113,6 +117,11 @@ function App() {
   }
   useEffect(() => {
     function close(e: KeyboardEvent) {
+      if (g?.catalog && e.key === "Escape") {
+        e.stopImmediatePropagation();
+        g.start(false);
+        return;
+      }
       if (modal) {
         e.stopImmediatePropagation();
         if (e.key === "Escape") dialog("");
@@ -126,7 +135,13 @@ function App() {
   return (
     <main className={play ? "play" : ""}>
       <canvas ref={canvas} />
-      <header>
+      <header
+        style={
+          g && (g.film >= 0 || g.result || g.catalog)
+            ? { display: "none" }
+            : undefined
+        }
+      >
         <div className="logo">
           <svg width="50" height="36" viewBox="0 0 50 36" fill="currentColor">
             <path d="M1 32 19 3h9L10 32zm14 0L33 3h9L24 32zm14 0 10-16 10 16z" />
@@ -135,9 +150,15 @@ function App() {
         </div>
         <span className="tag">FLIGHT SIMULATOR</span>
         <div className="spacer" />
+        {!play && (
+          <button className="primary" onClick={() => g?.browse()}>
+            <History /> Change History
+          </button>
+        )}
         {play && (
           <>
             <button
+              style={flight ? { display: "none" } : undefined}
               className="emergency"
               title="Emergencies"
               aria-label="Emergencies"
@@ -163,6 +184,7 @@ function App() {
               Gear view
             </button>
             <button
+              style={flight ? { display: "none" } : undefined}
               className={g.replay ? "active" : ""}
               onClick={() => g.start(true, true)}
             >
@@ -200,7 +222,7 @@ function App() {
           <Maximize />
         </button>
       </header>
-      {!play ? (
+      {g?.catalog ? null : !play ? (
         <>
           <section className="intro">
             <div className="label">
@@ -265,13 +287,24 @@ function App() {
           </footer>
         </>
       ) : (
-        s && (
+        s &&
+        g.film < 0 &&
+        !g.result && (
           <>
-            <div className="name">
-              {p.name}　/　{maps[map]}
-            </div>
+            {!flight && (
+              <div className="name">
+                {p.name}　/　{maps[map]}
+              </div>
+            )}
             <div className="flight-alerts">
-              <div className="status">
+              <div
+                className="status"
+                style={
+                  flight && !s.stall && !s.events.size
+                    ? { display: "none" }
+                    : undefined
+                }
+              >
                 {g.replay ? (g.paused ? "REPLAY COMPLETE " : "REPLAY　") : ""}
                 {s.controlsLost && "CONTROLS LOST"}
                 {s.controlsLost &&
@@ -332,7 +365,10 @@ function App() {
                   {Math.max(
                     0,
                     Math.round(
-                      (s.pos.y - height(map, s.pos.x, s.pos.z)) * 3.28,
+                      (s.pos.y -
+                        height(map, s.pos.x, s.pos.z) -
+                        (flight?.groundStart ? 2.7 * p.r : 0)) *
+                        3.28,
                     ),
                   )}{" "}
                   ft
@@ -389,6 +425,7 @@ function App() {
           </>
         )
       )}
+      {g && <HistoryMode g={g} />}
       {modal && (
         <aside onClick={() => dialog("")}>
           <article

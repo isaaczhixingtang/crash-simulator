@@ -1,6 +1,6 @@
 # Impact Flight Simulator
 
-A desktop WebGL 2 game built with React, TypeScript, Vite and Three.js. Choose from 22 aircraft and five environments. Every flight starts airborne.
+A desktop WebGL 2 game built with React, TypeScript, Vite and Three.js. Choose from 22 aircraft and five environments. Free flight starts airborne. Change History also includes runway starts.
 
 ## Play locally
 
@@ -26,6 +26,18 @@ For a first crash, start the 737 at the airport. Hold ↑ for about a second to 
 Open **Emergencies** in flight to pause and choose a wing break, engine failure, engine fire, cabin fire or cargo explosion. Each option can be used once per flight if its target is still attached. Engine failure removes one engine’s thrust. Fire also consumes fuel and progressively damages the burning section. A cargo blast removes the aft fuselage and tail controls. Press Esc to dismiss the menu without triggering anything.
 
 The Controls panel pauses flight. Sound starts muted. Replay uses the original inputs at 90 simulation steps per second and stops recording three seconds after the central fuselage breaks up. Emergency inputs are recorded with flight controls. Restart clears the recording, damage and debris.
+
+## Change History
+
+Choose **Change History** in the hangar. Search the 38 flights by year, location, flight or aircraft. The left aircraft type is the original variant and the right type is the playable model. Watch the 18-second captioned reconstruction or skip to take control. The source links open in another tab.
+
+- **Initial climb** begins just after liftoff with gear up. Follow the countdown and pitch guidance. Later events are brought forward into the departure area, so the entire recovery fits in one local flight. Press G with enough time to extend the gear if landing on a runway.
+- **Before takeoff** starts stationary. For KLM 4805 and Singapore Airlines 006, hold B for two seconds to stay clear. To attempt a rejected takeoff, hold W to accelerate, then release W and hold S and B together when the warning appears. Stop short of the traffic, construction or debris.
+- For a runway recovery, keep the wings level, descend at no more than 5 m/s and land on the marked strip. Reduce thrust with S and hold B until your speed falls below 8 m/s.
+- For water, keep the gear up and line up between the orange markers. Tap ↓ near 25 ft to raise the nose. Keep the wings level and descend at no more than 4.8 m/s. Space slows the simulation for fine adjustments.
+- R restarts the departure. Esc returns to the catalog. Results offer retry, replay reconstruction, catalog and home. Free-flight emergency selection and input replay stay in free flight.
+
+The films show the historical outcome before takeover, including impact and the immediate aftermath for crashes. The simulator animates aircraft damage and debris. Impact locations and breakup sequences are illustrative. Takeover is a fictional recovery scenario with a compressed route, simplified weather and, in some cases, less severe damage. Airport layouts, terrain, buildings and operator paint are procedural approximations. See the [scenario register and sources](evidence/history/scenarios.md) and [gameplay recording](evidence/history/flow.mp4).
 
 ## Implementation and limits
 
@@ -64,3 +76,6 @@ The capture script drives Chrome with a controlled animation clock. The silent M
 - [Airport](evidence/airport.png) · [City](evidence/city.png) · [Mountains](evidence/mountains.png) · [Islands](evidence/islands.png) · [Sandbox](evidence/sandbox.png)
 - [Impact](evidence/impact.png) · [Detached sections and fire](evidence/debris.png) · [Building destruction](evidence/building.png) · [Water impact](evidence/water.png) · [Slow replay](evidence/replay.png) · [Restart](evidence/restart.png)
 - [Physics tests](evidence/physics.txt) · [Browser run](evidence/browser.txt) · [Type-check, lint and build](evidence/build.txt)
+
+
+The history tests sample each reconstruction, load every environment and fly each recovery with simulated keyboard inputs. To reproduce browser checks, set `GAME_URL` to the running Vite server and run `node scripts/history-browser.mjs` and `node scripts/history-capture.mjs` with Chrome installed. Regenerate the register with `npx tsx scripts/history-evidence.ts`.
