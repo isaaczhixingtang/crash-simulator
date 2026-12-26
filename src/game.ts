@@ -36,7 +36,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     lastUpdate = 0;
   const keys = new Set<string>();
   type Input = [string[], number, number, EmergencyAction?];
-  let pending: EmergencyAction | undefined;
+  const pending: EmergencyAction[] = [];
   let history: Input[] = [],
     index = 0,
     previewKey = "";
@@ -78,13 +78,14 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     emergency(action: EmergencyAction) {
       const event = typeof action === "string" ? action : action.event;
       if (game.playing && !game.replay && sim.target(event))
-        pending =
+        pending.push(
           typeof action === "string"
             ? action
             : {
                 ...action,
                 seed: action.seed ?? 1 + Math.floor(Math.random() * 2147483646),
-              };
+              },
+        );
     },
     audio() {
       if (!ctx) {
@@ -146,7 +147,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       calloutAudio?.stop();
       game.warning = undefined;
       sim.reset();
-      pending = undefined;
+      pending.length = 0;
       index = 0;
       keys.clear();
       mx = my = 0;
@@ -310,8 +311,12 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       if (!play || game.paused) continue;
       const input: Input = game.replay
         ? history[index++]
-        : [[...keys], game.mouse ? mx : 0, game.mouse ? my : 0, pending];
-      pending = undefined;
+        : [
+            [...keys],
+            game.mouse ? mx : 0,
+            game.mouse ? my : 0,
+            pending.shift(),
+          ];
       if (!input) {
         game.pause(true);
         update();
