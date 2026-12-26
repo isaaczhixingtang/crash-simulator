@@ -251,7 +251,7 @@ main:has(.mission) .flight-alerts {
   }
 }
 @media (max-width: 650px) {
-  main:not(.play) header button:not(.primary) {
+  main:not(.play) header > button:not(.primary) {
     padding: 0 7px;
     font-size: 0;
     gap: 0;
