@@ -491,7 +491,8 @@ button:disabled {
 .scenarios {
   width: min(910px, 94vw);
 }
-.scenarios p {
+.scenarios p,
+.collision-picker p {
   color: #abbcd0;
   font-size: 13px;
   margin: 8px 0 22px;
@@ -558,4 +559,25 @@ button:disabled {
   .scenario-list {
     grid-template-columns: 1fr;
   }
+}
+
+.collision-picker nav {
+  margin: 0 0 14px;
+}
+.collision-alert {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  color: #ffe5ce;
+  background: #23190ded;
+  font-size: 13px;
+}
+.collision-alert svg {
+  width: 16px;
+  height: 16px;
+  color: var(--orange);
 }

@@ -1,17 +1,9 @@
 import * as T from "three";
 import { fleet } from "./fleet";
 import { height, sky, world } from "./world";
-import { Sim, dt, clamp, type Emergency } from "./sim";
+import { Sim, dt, clamp, type EmergencyAction } from "./sim";
+import { dispose } from "./dispose";
 import { terrainWarning, warningAudio } from "./terrain-warning";
-export function dispose(root: T.Object3D) {
-  root.traverse((m) => {
-    if (m instanceof T.Mesh) {
-      m.geometry.dispose();
-      m.material.dispose();
-      if (m instanceof T.InstancedMesh) m.dispose();
-    }
-  });
-}
 export function engine(canvas: HTMLCanvasElement, update: () => void) {
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -41,8 +33,8 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     acc = 0,
     lastUpdate = 0;
   const keys = new Set<string>();
-  type Input = [string[], number, number, Emergency?];
-  let pending: Emergency | undefined;
+  type Input = [string[], number, number, EmergencyAction?];
+  let pending: EmergencyAction | undefined;
   let history: Input[] = [],
     index = 0,
     previewKey = "";
@@ -63,8 +55,9 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       game.paused = value;
       if (value) calloutAudio?.stop();
     },
-    emergency(event: Emergency) {
-      if (game.playing && !game.replay && sim.target(event)) pending = event;
+    emergency(action: EmergencyAction) {
+      const event = typeof action === "string" ? action : action.event;
+      if (game.playing && !game.replay && sim.target(event)) pending = action;
     },
     audio() {
       if (!ctx) {
@@ -101,7 +94,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
         scene.add(env.root);
       }
       scene.remove(sim.root);
-      dispose(sim.root);
+      sim.dispose();
       sim = new Sim(fleet[id], map, env);
       scene.add(sim.root);
       yaw = 0;
@@ -129,8 +122,16 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
         slow: replay,
         mouse: false,
       });
-      if (replay)
-        while (index < history.length - 540) sim.step(...history[index++]);
+      if (replay) {
+        const encounter = history.findIndex(
+          ([, , , action]) => action && typeof action !== "string",
+        );
+        const start =
+          encounter < 0
+            ? history.length - 540
+            : Math.min(history.length - 540, encounter - 90);
+        while (index < start) sim.step(...history[index++]);
+      }
       update();
     },
     key(k: string) {
@@ -164,6 +165,8 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     },
     destroy() {
       cancelAnimationFrame(frame);
+      scene.remove(sim.root);
+      sim.dispose();
       dispose(scene);
       renderer.dispose();
       calloutAudio?.stop();
@@ -279,12 +282,12 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       play && sim.impact
         ? 1 - Math.exp(-Math.max(0, sim.time - sim.impact) * 2.65)
         : 0;
-    const angle = play
+    let angle = play
       ? yaw + sim.yaw + crash * (sim.map === 1 ? 0.31 : 1.02)
       : yaw + 2.37;
     const wreck = sim.parts[0].loose && sim.parts.some((q) => q.mesh.visible);
-    const tilt = elevation + crash * (wreck ? 0.49 : 0.29);
-    const dist =
+    let tilt = elevation + crash * (wreck ? 0.49 : 0.29);
+    let dist =
       scale *
       zoom *
       (play
@@ -311,6 +314,30 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       }
       if (weight) target.lerp(center.divideScalar(weight), crash);
       target.y = Math.max(1, target.y);
+    }
+    const encounter = play ? sim.encounter : undefined;
+    if (encounter) {
+      const { aircraft, direction, contactTime } = encounter;
+      // Keep both aircraft in frame on approach, then return to the wreckage camera.
+      const framing =
+        contactTime === undefined
+          ? 1
+          : clamp(1 - (sim.time - contactTime) / 1.25, 0, 1);
+      if (framing > 0) {
+        const heading = Math.atan2(direction.x, direction.z);
+        angle += (heading + Math.PI * 0.56 - sim.yaw) * framing;
+        tilt += 0.09 * framing;
+        const separation = aircraft.pos.distanceTo(target);
+        const width = Math.max(aircraft.p.l, aircraft.p.w);
+        dist +=
+          Math.max(
+            0,
+            (separation + (scale + width) * 0.57) /
+              (0.59 * Math.min(camera.aspect, 1.8)) -
+              dist,
+          ) * framing;
+        target.lerp(aircraft.pos, 0.5 * framing);
+      }
     }
     camera.position
       .set(

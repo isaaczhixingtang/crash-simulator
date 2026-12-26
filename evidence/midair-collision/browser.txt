@@ -1,0 +1,6 @@
+All 22 aircraft listed. Opening the picker pauses flight, and Escape resumes with no encounter or damage.
+Engine failure activates through the existing menu and resets on restart.
+Airbus A380-800 appears on approach and damages the player on contact.
+Replay shows the same aircraft approaching and colliding. Restart clears the encounter. The same model can be selected, and exiting mid-approach clears it before the next flight.
+No browser console or uncaught JavaScript errors.
+Captured three screenshots and a 6.1-second 1360×820 MP4.

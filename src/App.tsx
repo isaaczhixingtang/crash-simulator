@@ -29,7 +29,9 @@ import { engine } from "./game";
 import { emergencies, type Emergency } from "./sim";
 import { callouts } from "./terrain-warning";
 import "./App.css";
+const collisionPicker = "Choose incoming aircraft";
 const scenarios = {
+  "Midair Collision": [Plane, "Choose an aircraft for a scripted collision"],
   "Wing break": [Plane, "Lose one wing and bank toward the break"],
   "Engine failure": [Fan, "Cut thrust from one engine"],
   "Engine fire": [Flame, "Ignite an engine and damage its mount"],
@@ -83,7 +85,14 @@ function App() {
     [g, setGame] = useState<ReturnType<typeof engine> | null>(null);
   const [, refresh] = useReducer((x) => x + 1, 0),
     [modal, show] = useState(""),
-    [filter, setFilter] = useState("All");
+    [filter, setFilter] = useState("All"),
+    [incomingFilter, setIncomingFilter] = useState("All");
+  const picker = modal === collisionPicker;
+  const aircraftFilter = picker ? incomingFilter : filter;
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (picker) closeButton.current?.focus();
+  }, [picker]);
   useEffect(() => {
     const g = engine(canvas.current!, refresh);
     requestAnimationFrame(() => setGame(g));
@@ -92,7 +101,10 @@ function App() {
   const s = g?.sim,
     p = s?.p ?? fleet[0],
     map = s?.map ?? 0,
-    play = g?.playing;
+    play = g?.playing,
+    activeEmergencies = [...(s?.events ?? [])].filter(
+      (event) => event !== "Midair Collision",
+    );
   function dialog(v: string) {
     show(v);
     g?.pause(!!v);
@@ -250,11 +262,13 @@ function App() {
               <div className="status">
                 {g.replay ? (g.paused ? "REPLAY COMPLETE " : "REPLAY　") : ""}
                 {s.controlsLost && "CONTROLS LOST"}
-                {s.controlsLost && (s.impact || s.events.size > 0) && " · "}
-                {s.events.size > 0 &&
+                {s.controlsLost &&
+                  (s.impact || activeEmergencies.length > 0) &&
+                  " · "}
+                {activeEmergencies.length > 0 &&
                   !s.impact &&
                   (!s.stall || s.controlsLost) &&
-                  [...s.events].join(" · ") +
+                  activeEmergencies.join(" · ") +
                     (s.failed.size
                       ? " · " + s.runningEngines + "/" + p.n + " engines online"
                       : "")}
@@ -272,6 +286,15 @@ function App() {
                             ? "MOUSE STEERING"
                             : ""}
               </div>
+              {s.encounter && (
+                <div className="collision-alert">
+                  <Plane aria-hidden="true" />
+                  {s.encounter.contactTime === undefined
+                    ? "Incoming"
+                    : "Midair collision"}
+                  <strong>{s.encounter.aircraft.p.name}</strong>
+                </div>
+              )}
               {g.warning && (
                 <div className={`terrain-alert ${g.warning}`}>
                   <TriangleAlert aria-hidden="true" />
@@ -357,16 +380,35 @@ function App() {
       {modal && (
         <aside onClick={() => dialog("")}>
           <article
+            key={modal}
             role="dialog"
             aria-modal="true"
             aria-labelledby="dialog-title"
-            className={modal === "Emergencies" ? "scenarios" : ""}
+            className={
+              modal === "Emergencies"
+                ? "scenarios"
+                : picker
+                  ? "collision-picker"
+                  : ""
+            }
             onClick={(e) => e.stopPropagation()}
           >
             <div className="row">
+              {picker && (
+                <button
+                  aria-label="Back to emergencies"
+                  onClick={() => dialog("Emergencies")}
+                >
+                  <ChevronLeft />
+                </button>
+              )}
               <h2 id="dialog-title">{modal}</h2>
               <div className="spacer" />
-              <button aria-label="Close" onClick={() => dialog("")}>
+              <button
+                ref={closeButton}
+                aria-label="Close"
+                onClick={() => dialog("")}
+              >
                 <X />
               </button>
             </div>
@@ -381,8 +423,13 @@ function App() {
                         key={event}
                         disabled={!s.target(event)}
                         onClick={() => {
-                          g.emergency(event);
-                          dialog("");
+                          if (event === "Midair Collision") {
+                            setIncomingFilter("All");
+                            dialog(collisionPicker);
+                          } else {
+                            g.emergency(event);
+                            dialog("");
+                          }
                         }}
                       >
                         <Icon />
@@ -407,13 +454,21 @@ function App() {
               </div>
             ) : (
               <>
-                <nav>
+                {picker && (
+                  <p>
+                    Flight paused · Select an aircraft to resume and begin the
+                    approach.
+                  </p>
+                )}
+                <nav aria-label="Aircraft categories">
                   {["All", "Commercial", "Military", "Cargo", "Private"].map(
                     (t) => (
                       <button
                         key={t}
-                        className={filter === t ? "active" : ""}
-                        onClick={() => setFilter(t)}
+                        className={aircraftFilter === t ? "active" : ""}
+                        onClick={() =>
+                          picker ? setIncomingFilter(t) : setFilter(t)
+                        }
                       >
                         {t}
                       </button>
@@ -422,17 +477,25 @@ function App() {
                 </nav>
                 <div className="fleet">
                   {fleet
-                    .filter((a) => filter === "All" || filter === a.type)
+                    .filter(
+                      (a) =>
+                        aircraftFilter === "All" || aircraftFilter === a.type,
+                    )
                     .map((a) => (
                       <button
-                        className={p === a ? "chosen" : ""}
+                        className={!picker && p === a ? "chosen" : ""}
                         key={a.id}
                         onClick={() => {
-                          change(a.id);
+                          if (picker)
+                            g?.emergency({
+                              event: "Midair Collision",
+                              aircraftId: a.id,
+                            });
+                          else change(a.id);
                           dialog("");
                         }}
                       >
-                        <img src={"/plane" + a.id + ".png"} />
+                        <img src={"/plane" + a.id + ".png"} alt="" />
                         <span>
                           {a.name}
                           <small>

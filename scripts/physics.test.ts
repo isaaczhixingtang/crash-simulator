@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import * as T from "three";
 import assert from "node:assert/strict";
-import { Sim, emergencies } from "../src/sim";
+import { Sim, emergencies, type EmergencyAction } from "../src/sim";
 import { terrainWarning } from "../src/terrain-warning";
 import { fleet } from "../src/fleet";
 import { world, height } from "../src/world";
@@ -473,10 +473,11 @@ test("wreckage follows sloping terrain across aircraft and shards still sink in 
 });
 
 test("eleven new emergencies affect flight and replay across fleet layouts", () => {
-  assert.equal(emergencies.length, 16);
+  assert.equal(emergencies.length, 17);
   for (const id of [0, 8, 13, 15, 17, 19]) {
     const s = new Sim(fleet[id], 0, airport);
     for (const event of emergencies.slice(5)) {
+      if (event === "Midair Collision") continue;
       function fly() {
         s.step([], 0, 0, event);
         assert(s.events.has(event) && !s.target(event), event);
@@ -646,4 +647,66 @@ test("level flight toward rising terrain warns while retreating and normal landi
     assert.equal(terrainWarning(s), undefined);
   }
   assert(s.ground && !s.impact);
+});
+
+test("midair collision supports every fleet aircraft, including a matching player model", () => {
+  const s = fresh();
+  try {
+    for (const aircraft of fleet) {
+      assert(s.target("Midair Collision"));
+      s.step([], 0, 0, { event: "Midair Collision", aircraftId: aircraft.id });
+      const encounter = s.encounter!;
+      assert.equal(encounter.aircraft.p, aircraft);
+      assert.equal(encounter.contactTime, undefined);
+      assert(encounter.aircraft.pos.distanceTo(s.pos) > 50);
+      assert(s.parts.every((part) => part.hp === 1));
+      assert(!s.target("Midair Collision"));
+      for (let i = 0; i < 270 && encounter.contactTime === undefined; i++)
+        s.step([]);
+      assert(encounter.contactTime && encounter.contactTime > 1, aircraft.name);
+      assert(s.impact && s.parts.some((part) => part.loose), aircraft.name);
+      assert(
+        s.fragments.pieces.length && s.particles.some((p) => p.type === "fire"),
+        aircraft.name,
+      );
+      assert(
+        encounter.aircraft.parts.some((part) => part.loose),
+        aircraft.name,
+      );
+      assert(s.pos.y > 50);
+      s.reset();
+      assert.equal(s.encounter, undefined);
+      assert.equal(encounter.aircraft.root.parent, null);
+      assert(!s.events.size && !s.impact && !s.fragments.pieces.length);
+    }
+  } finally {
+    s.dispose();
+  }
+});
+
+test("recorded collision input reproduces approach, contact and wreckage after reset", () => {
+  const s = new Sim(fleet[18], 0, airport);
+  const event: EmergencyAction = { event: "Midair Collision", aircraftId: 18 };
+  function fly() {
+    advance(s, 60);
+    s.step(["arrowright"], 0, 0, event);
+    advance(s, 80, ["arrowright", "arrowdown"]);
+    const incomingPosition = s.encounter?.aircraft.pos.toArray();
+    advance(s, 200);
+    assert(s.encounter?.contactTime && s.impact);
+    return {
+      aircraft: s.encounter.aircraft.p.id,
+      incomingPosition,
+      contact: s.encounter.contactTime,
+      damage: s.parts.map((part) => part.hp),
+      debris: s.fragments.pieces.map((piece) => piece.pos.toArray()),
+      incomingDebris: s.encounter.aircraft.fragments.pieces.map((piece) =>
+        piece.pos.toArray(),
+      ),
+    };
+  }
+  const original = fly();
+  s.reset();
+  assert.deepEqual(fly(), original);
+  s.dispose();
 });
