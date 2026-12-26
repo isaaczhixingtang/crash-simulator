@@ -1,7 +1,11 @@
+import { mission } from "./history";
+import { elevation, scenery } from "./locations";
 import * as T from "three";
 import { batch, builder, V } from "./fleet";
 export const maps = ["Airport", "City", "Mountains", "Islands", "Sandbox"];
 export function height(i: number, x: number, z: number) {
+  const c = mission(i);
+  if (c) return elevation(c, x, z);
   if (i === 2)
     return (
       (1 - Math.exp((-x * x) / 145000)) *
@@ -71,6 +75,12 @@ export function world(i: number) {
       ramp,
       broken: false,
     });
+  }
+  const c = mission(i);
+  if (c) {
+    seed = 123 + i * 357;
+    scenery(c, root, rand, obstacle);
+    return { root, objects };
   }
   const terrain = new T.PlaneGeometry(
     7000,

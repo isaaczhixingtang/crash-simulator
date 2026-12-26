@@ -1,3 +1,6 @@
+import { mission, type Case } from "./history";
+import { direct, duration, advance } from "./reconstruction";
+import { recoveryResult } from "./recovery";
 import * as T from "three";
 import { fleet } from "./fleet";
 import { height, sky, world } from "./world";
@@ -43,6 +46,23 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
   const game = {
     get sim() {
       return sim;
+    },
+    catalog: false,
+    film: -1,
+    result: "",
+    saved: [0, 0],
+    browse() {
+      if (!mission(sim.map)) game.saved = [sim.p.id, sim.map];
+      game.start(false);
+      game.catalog = true;
+      update();
+    },
+    watch(c: Case) {
+      game.catalog = false;
+      if (sim.map !== c.map) game.select(c.plane, c.map);
+      game.start();
+      game.film = 0;
+      update();
     },
     playing: false,
     slow: false,
@@ -104,7 +124,18 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       update();
     },
     start(play = true, replay = false) {
-      if (replay && !history.length) return;
+      if (replay && (!history.length || mission(sim.map))) return;
+      game.film = -1;
+      game.result = "";
+      game.catalog = false;
+      if (!play && mission(sim.map)) game.select(game.saved[0], game.saved[1]);
+      acc = 0;
+      if (scene.fog instanceof T.FogExp2)
+        scene.fog.density = mission(sim.map)?.weather
+          ? 0.00078
+          : mission(sim.map)
+            ? 0.00024
+            : 0.00052;
       if (!replay) history = [];
       calloutAudio?.stop();
       game.warning = undefined;
@@ -138,6 +169,14 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     },
     key(k: string) {
       if (!game.playing) return;
+      if (mission(sim.map) && k === "escape") {
+        game.browse();
+        return;
+      }
+      if (game.film >= 0 || game.result) {
+        if (k === "r") game.start();
+        return;
+      }
       if (k === "escape") game.start(false);
       if (k === "r") game.start();
       if (k === "p") game.start(true, true);
@@ -222,6 +261,17 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     zoom = clamp(zoom + e.deltaY * 0.001, 0.49, 2.6);
   };
   function tick(now: number) {
+    if (
+      game.result &&
+      canvas.width ===
+        Math.floor(canvas.clientWidth * renderer.getPixelRatio()) &&
+      canvas.height ===
+        Math.floor(canvas.clientHeight * renderer.getPixelRatio())
+    ) {
+      previous = now;
+      frame = requestAnimationFrame(tick);
+      return;
+    }
     const play = game.playing,
       p = sim.p,
       w = canvas.clientWidth,
@@ -233,7 +283,17 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    acc += Math.min(0.1, (now - previous) * 0.001) * (game.slow ? 0.25 : 1);
+    const c = mission(sim.map);
+    let shot;
+    if (c && game.film >= 0) {
+      if (!game.paused) game.film += advance((now - previous) * 0.001);
+      if (game.film >= duration) {
+        game.start();
+        previous = now;
+      } else shot = direct(sim, c, game.film);
+    }
+    if (!shot)
+      acc += Math.min(0.1, (now - previous) * 0.001) * (game.slow ? 0.25 : 1);
     previous = now;
     while (acc >= dt) {
       acc -= dt;
@@ -247,13 +307,35 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
         update();
         break;
       }
-      if (!game.replay && (!sim.parts[0].loose || sim.time - sim.impact < 3))
+      if (
+        !c &&
+        !game.replay &&
+        (!sim.parts[0].loose || sim.time - sim.impact < 3)
+      )
         history.push(input);
       keys.delete("g");
       keys.delete("f");
+      const vy = sim.vel.y;
       sim.step(...input);
+      if (c) {
+        if (c.hazard === "pylons")
+          for (const part of sim.failed) part.mesh.visible = false;
+        game.result = recoveryResult(sim, c, vy);
+        if (game.result) {
+          if (game.result === "Safe ditching") {
+            sim.emit(sim.pos, "water", 90, 17);
+            sim.vel.setScalar(0);
+          }
+          game.pause(true);
+          update();
+          break;
+        }
+      }
     }
-    game.warning = play && !game.paused ? terrainWarning(sim) : undefined;
+    game.warning =
+      play && !shot && !game.paused && !(c?.water && sim.vel.y >= -4.8)
+        ? terrainWarning(sim)
+        : undefined;
     if (
       game.sound &&
       play &&
@@ -344,6 +426,11 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
           ) * framing;
         target.lerp(aircraft.pos, 0.5 * framing);
       }
+    }
+    if (shot) {
+      angle = shot.angle;
+      tilt = shot.tilt;
+      dist = scale * shot.distance;
     }
     camera.up.set(0, 1, 0);
     camera.position

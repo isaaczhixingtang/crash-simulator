@@ -228,6 +228,7 @@ i svg {
   stroke-width: 3;
 }
 aside {
+  z-index:5;
   position: fixed;
   inset: 0;
   background: #050e19ad;

@@ -27,6 +27,16 @@ Open **Emergencies** in flight to pause and choose a wing break, engine failure,
 
 The Controls panel pauses flight. Sound starts muted. Replay uses the original inputs at 90 simulation steps per second and stops recording three seconds after the central fuselage breaks up. Emergency inputs are recorded with flight controls. Restart clears the recording, damage and debris.
 
+## Change History
+
+Choose **Change History** in the hangar. Search the 32 flights by year, location, flight or aircraft. The left aircraft type is the original variant and the right type is the playable model. Watch the 18-second captioned reconstruction or skip to take control. The source links open in another tab.
+
+- For a runway recovery, keep the wings level, descend at no more than 5 m/s and land on the marked strip. Reduce thrust with S and hold B until your speed falls below 8 m/s.
+- For water, keep the gear up and line up between the orange markers. Tap ↓ near 25 ft to raise the nose. Keep the wings level and descend at no more than 4.8 m/s. Space slows the simulation for fine adjustments.
+- R restarts the approach. Esc returns to the catalog. Results offer retry, replay reconstruction, catalog and home. Free-flight emergency selection and input replay stay in free flight.
+
+The films are short interpretations of the historical accounts. Takeover is a fictional recovery scenario with a local approach, simplified weather and, in some cases, less severe damage. Airport layouts, terrain, buildings and operator paint are procedural approximations. See the [scenario register and sources](evidence/history/scenarios.md) and [gameplay recording](evidence/history/flow.mp4).
+
 ## Implementation and limits
 
 - `src/fleet.ts` builds original parametric models with sectional fuselages, wing panels, tail surfaces, engines and gear. Append a definition to the fleet table and configure any special geometry in `model`. Existing row indices select airframe details. Run `node scripts/thumbs.mjs` against the dev server to update previews.
@@ -64,3 +74,6 @@ The capture script drives Chrome with a controlled animation clock. The silent M
 - [Airport](evidence/airport.png) · [City](evidence/city.png) · [Mountains](evidence/mountains.png) · [Islands](evidence/islands.png) · [Sandbox](evidence/sandbox.png)
 - [Impact](evidence/impact.png) · [Detached sections and fire](evidence/debris.png) · [Building destruction](evidence/building.png) · [Water impact](evidence/water.png) · [Slow replay](evidence/replay.png) · [Restart](evidence/restart.png)
 - [Physics tests](evidence/physics.txt) · [Browser run](evidence/browser.txt) · [Type-check, lint and build](evidence/build.txt)
+
+
+The history tests sample each reconstruction, load every environment and fly each recovery with simulated keyboard inputs. To reproduce browser checks, set `GAME_URL` to the running Vite server and run `node scripts/history-browser.mjs` and `node scripts/history-capture.mjs` with Chrome installed. Regenerate the register with `npx tsx scripts/history-evidence.ts`.

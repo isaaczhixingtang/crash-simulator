@@ -1,0 +1,273 @@
+.archive,
+.movie,
+.outcome,
+.weather {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+}
+.archive {
+  background: radial-gradient(ellipse at right top, #22384b, #0c1623 65%);
+  overflow: auto;
+  padding: 36px 6vw;
+  color: #dae3ed;
+}
+.archiveTitle,
+.archiveTools,
+.filmBar,
+.refs,
+.archiveTools label,
+.mission,
+.outcome .row,
+.subtitles .row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.archiveTitle,
+.filmBar,
+.subtitles .row,
+.outcome .row {
+  justify-content: space-between;
+}
+.archive h1,
+.outcome h1 {
+  color: white;
+  font: 700 clamp(34px, 5vw, 64px)/1 "Barlow Condensed";
+  margin: 7px 0 21px;
+}
+.archiveTools {
+  flex-wrap: wrap;
+}
+.archiveTools label {
+  background: #081422;
+  border: 1px solid #425365;
+  border-radius: 7px;
+  padding: 0 14px;
+  flex: 1;
+}
+.archiveTools input {
+  font: inherit;
+  outline: none;
+  background: none;
+  border: none;
+  color: white;
+  height: 42px;
+  min-width: 210px;
+  width: 100%;
+}
+.archiveTools label:focus-within {
+  border-color: #ff6727;
+}
+.archiveTools button[aria-pressed="true"],
+button.primary {
+  background: #ee571e;
+  color: white;
+  border-color: #ff9358;
+}
+.archive p,
+.archiveTools span,
+.mapping,
+.refs a {
+  color: #afc3d6;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.archiveList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(309px, 100%), 1fr));
+  gap: 14px;
+  margin-top: 22px;
+}
+.archiveList button {
+  display: block;
+  text-align: left;
+  height: auto;
+  background: #172738;
+  padding: 19px 21px;
+  border-left: 5px solid;
+}
+.archiveList button:hover {
+  background: #223950;
+  transform: translateY(-2px);
+}
+.archiveList .label svg:last-child {
+  margin-left: auto;
+  color: white;
+}
+.archiveList strong {
+  font-size: 29px;
+  margin: 13px 0 4px;
+}
+.archiveList .mapping {
+  margin: 14px 0 6px;
+  border-top: 1px solid #ffffff1c;
+  padding-top: 12px;
+}
+.challenge,
+.subtitles .label,
+.outcome .label {
+  color: #ff965c;
+}
+.movie {
+  background: linear-gradient(
+    #04101fe8,
+    transparent 24%,
+    transparent 51%,
+    #030b16ed 81%
+  );
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 3vh 5vw;
+}
+.subtitles {
+  width: min(840px, 100%);
+  margin: 0 auto;
+}
+.subtitles p {
+  font: 600 clamp(16px, 2vw, 24px)/1.4 Inter;
+  margin: 9px 0;
+}
+.filmTrack {
+  margin: 12px 0;
+  height: 3px;
+  background: #ffffff4d;
+}
+.filmTrack div {
+  height: 100%;
+  background: #ff6727;
+}
+.outcome {
+  background: #06132266;
+  display: grid;
+  place-items: center;
+}
+.outcome > div {
+  background: #0b1929f5;
+  padding: 32px;
+  border: 1px solid #ffffff40;
+  border-radius: 14px;
+  max-width: 97vw;
+}
+.outcome .row {
+  flex-wrap: wrap;
+  margin-top: 18px;
+}
+.outcome p {
+  font-size: 18px;
+}
+.mission {
+  position: absolute;
+  top: calc(var(--bar) + 10px);
+  left: 2%;
+  background: #071422e6;
+  padding: 12px;
+  border-radius: 9px;
+  z-index: 1;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.mission strong {
+  font-size: 20px;
+  margin: 0;
+}
+.mission b {
+  color: #ff995b;
+}
+.weather {
+  pointer-events: none;
+  z-index: 0;
+  background: linear-gradient(#30435d61, transparent 60%);
+}
+.weather.smoke {
+  background: radial-gradient(transparent 12%, #211e1dcf);
+}
+main:has(.mission) .flight-alerts {
+  top: calc(var(--bar) + 115px);
+}
+@media (max-width: 760px) {
+  .archive {
+    padding: 20px;
+  }
+  .movie {
+    padding: 12px;
+  }
+  .movie .label {
+    letter-spacing: 0;
+  }
+  .filmBar,
+  .mission,
+  .subtitles .row {
+    flex-wrap: wrap;
+  }
+  .mission {
+    gap: 3px;
+  }
+  .movie button,
+  .mission button {
+    font-size: 12px;
+    padding: 6px;
+  }
+  .filmBar .refs {
+    display: none;
+  }
+}
+.weather.night {
+  background: linear-gradient(#06142a95, #11203c46);
+}
+.weather:not(.smoke)::after {
+  content: "";
+  position: absolute;
+  inset: var(--bar) 0 0;
+  opacity: 0.24;
+  background-image: repeating-linear-gradient(
+    103deg,
+    transparent 0 47px,
+    #e7f3ff 48px,
+    transparent 49px 100px
+  );
+  mask-image: repeating-linear-gradient(
+    transparent 0 64px,
+    #000 74px,
+    transparent 84px 144px
+  );
+  animation: rain 0.45s linear infinite;
+}
+.weather.snow::after {
+  background: radial-gradient(circle, #fff 1px, transparent 2px) 0 0/31px 43px;
+  mask-image: none;
+  animation-duration: 2s;
+}
+@keyframes rain {
+  to {
+    background-position: -31px 258px;
+    mask-position: 0 144px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .weather::after {
+    animation: none !important;
+  }
+}
+@media (max-width: 650px) {
+  main:not(.play) header button:not(.primary) {
+    padding: 0 7px;
+    font-size: 0;
+    gap: 0;
+  }
+  main:not(.play) header {
+    gap: 5px;
+  }
+  main:not(.play) .logo {
+    font-size: 20px;
+    gap: 4px;
+  }
+  main:not(.play) .logo svg {
+    width: 30px;
+  }
+  header button.primary {
+    font-size: 12px;
+    padding: 0 7px;
+  }
+}

@@ -10,7 +10,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "typecheck": "tsc -b",
-    "test": "tsx --test scripts/physics.test.ts"
+    "test": "tsx --test scripts/physics.test.ts scripts/history.test.ts"
   },
   "dependencies": {
     "@fontsource/barlow-condensed": "^5.3.1",

@@ -1,3 +1,5 @@
+import type { Case } from "./history";
+import { markings } from "./markings";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { fractureAttributes, fractureProfile, markFracture } from "./fracture";
@@ -144,7 +146,7 @@ export function builder(group: T.Group) {
   }
   return { box, tube, put };
 }
-export function model(p: Plane) {
+export function model(p: Plane, livery?: Case) {
   const { l, w, r, n, id, sweep } = p,
     jet = p.type === "Military" && id !== 12,
     prop = [13, 17, 18, 21].includes(id),
@@ -152,30 +154,32 @@ export function model(p: Plane) {
     high = [13, 14, 15, 17].includes(id),
     rear = [12, 19, 20].includes(id),
     delta = id === 7;
-  const [white, blue, accent] = [
-    [0xe8edf1, 0x234480, 0xbc843d],
-    [0xe5eeed, 0x236560, 0x8fc3ac],
-    [0xf0eee7, 0x8b302b, 0xcca150],
-    [0xebedf3, 0x263d70, 0x76a2c1],
-    [0xe9edf2, 0x24617f, 0x538fb9],
-    [0xeae6ec, 0x584568, 0xa088a6],
-    [0xe6eeef, 0x1f706d, 0x6bb5a8],
-    [0xf0eee9, 0x263e67, 0xa82e37],
-    [0x848b90, 0x626b71, 0x424b50],
-    [0x9ba1a7, 0x707c86, 0x505861],
-    [0x828d97, 0x65737d, 0x444e57],
-    [0x9fa7a7, 0x666e73, 0x434e57],
-    [0x8c9287, 0x666f62, 0x4d554c],
-    [0x838a7c, 0x656c63, 0x434d4b],
-    [0x8b959f, 0x69757f, 0x515c5f],
-    [0xe6eced, 0x2f68a4, 0xc7a843],
-    [0xece9e2, 0x875b34, 0xc69553],
-    [0xeee9db, 0x7b3335, 0xc2a26a],
-    [0xf1eee5, 0x3f665c, 0x9aac8b],
-    [0xf4f1e8, 0x253848, 0x9f885e],
-    [0xe7edf1, 0x283e64, 0x9babb7],
-    [0xece6d9, 0x563d37, 0xb48b59],
-  ][id];
+  const [white, blue, accent] =
+    livery?.paint ??
+    [
+      [0xe8edf1, 0x234480, 0xbc843d],
+      [0xe5eeed, 0x236560, 0x8fc3ac],
+      [0xf0eee7, 0x8b302b, 0xcca150],
+      [0xebedf3, 0x263d70, 0x76a2c1],
+      [0xe9edf2, 0x24617f, 0x538fb9],
+      [0xeae6ec, 0x584568, 0xa088a6],
+      [0xe6eeef, 0x1f706d, 0x6bb5a8],
+      [0xf0eee9, 0x263e67, 0xa82e37],
+      [0x848b90, 0x626b71, 0x424b50],
+      [0x9ba1a7, 0x707c86, 0x505861],
+      [0x828d97, 0x65737d, 0x444e57],
+      [0x9fa7a7, 0x666e73, 0x434e57],
+      [0x8c9287, 0x666f62, 0x4d554c],
+      [0x838a7c, 0x656c63, 0x434d4b],
+      [0x8b959f, 0x69757f, 0x515c5f],
+      [0xe6eced, 0x2f68a4, 0xc7a843],
+      [0xece9e2, 0x875b34, 0xc69553],
+      [0xeee9db, 0x7b3335, 0xc2a26a],
+      [0xf1eee5, 0x3f665c, 0x9aac8b],
+      [0xf4f1e8, 0x253848, 0x9f885e],
+      [0xe7edf1, 0x283e64, 0x9babb7],
+      [0xece6d9, 0x563d37, 0xb48b59],
+    ][id];
   const dark = 0x182c3a,
     metal = 0x98a4aa;
   const parts = [] as {
@@ -211,6 +215,10 @@ export function model(p: Plane) {
     const size = mesh.geometry.boundingBox!.getSize(new V());
     mesh.geometry.translate(-x, -y, -z);
     mesh.position.copy(home);
+    if (livery && parts.length === 2)
+      markings(livery, false, mesh, (u, v, side) =>
+        skin(side * (1.31 - 0.44 * v), -0.316 + 0.182 * u, 0.016),
+      );
     parts.push({
       mesh,
       home,
@@ -984,7 +992,22 @@ export function model(p: Plane) {
           }
         }
       }
-      finish("fin", 4, s, [4]);
+      const index = finish("fin", 4, s, [4]);
+      if (livery)
+        markings(livery, true, parts[index].mesh, (u, v, face) => {
+          const [x, y, z, c, thickness] = fin(0.09 + 0.88 * v);
+          const chord = 0.03 + 0.94 * u;
+          return new V(
+            x +
+              face *
+                (Math.sqrt(4 * chord * (1 - chord)) *
+                  (0.96 - 0.69 * chord) *
+                  thickness +
+                  r * 0.021),
+            y,
+            z + (chord - 0.5) * c,
+          );
+        });
     }
     if (n === 1 && s === 1) continue;
     for (let k = 0; k < Math.ceil(n / 2); k++) {
