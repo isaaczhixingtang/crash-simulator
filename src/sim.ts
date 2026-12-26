@@ -1,16 +1,18 @@
 import { airflow, buckle, tear } from "./wreckage";
 import { plume } from "./effects";
 import * as T from "three";
-import { model, V, type Plane } from "./fleet";
+import { fleet, model, V, type Plane } from "./fleet";
 import { height, world } from "./world";
 import { Fragments } from "./fragments";
 import { groundCorrection } from "./ground-contact";
+import { dispose } from "./dispose";
 export const emergencies = [
   "Wing break",
   "Engine failure",
   "Engine fire",
   "Cabin fire",
   "Cargo explosion",
+  "Midair Collision",
   "Cockpit separation",
   "Tail separation",
   "Hard-over aileron",
@@ -24,6 +26,16 @@ export const emergencies = [
   "Windshear",
 ] as const;
 export type Emergency = (typeof emergencies)[number];
+export type EmergencyAction =
+  | Exclude<Emergency, "Midair Collision">
+  | { event: "Midair Collision"; aircraftId: number };
+type Encounter = {
+  aircraft: Sim;
+  direction: T.Vector3;
+  started: number;
+  range: number;
+  contactTime?: number;
+};
 const up = new V(0, 1, 0);
 export const dt = 1 / 90;
 type Part = ReturnType<typeof model>[number];
@@ -61,6 +73,7 @@ export class Sim {
   events = new Set<Emergency>();
   failed = new Set<Part>();
   windshearStarted = 0;
+  encounter?: Encounter;
   get controlsLost() {
     return this.parts[1].loose;
   }
@@ -128,12 +141,31 @@ export class Sim {
           : undefined;
       case "Severe turbulence":
       case "Windshear":
+      case "Midair Collision":
         return this.ground ? undefined : this.parts[0];
     }
   }
-  trigger(event: Emergency) {
+  trigger(action: EmergencyAction) {
+    const event = typeof action === "string" ? action : action.event;
     const q = this.target(event);
     if (!q) return;
+    if (typeof action !== "string") {
+      const plane = fleet[action.aircraftId];
+      if (!plane) return;
+      const aircraft = new Sim(plane, this.map, { ...this.env, objects: [] });
+      const direction = new V(0.86, 0.14, -0.51)
+        .normalize()
+        .applyAxisAngle(up, this.yaw);
+      aircraft.yaw = Math.atan2(direction.x, direction.z);
+      aircraft.pitch = -Math.asin(direction.y);
+      this.encounter = {
+        aircraft,
+        direction,
+        started: this.time,
+        range: 48 + Math.max(this.p.l, this.p.w, plane.l, plane.w) * 1.7,
+      };
+      this.root.add(aircraft.root);
+    }
     this.events.add(event);
     switch (event) {
       case "Wing break":
@@ -173,6 +205,66 @@ export class Sim {
         break;
     }
   }
+  private stepEncounter() {
+    const encounter = this.encounter;
+    if (!encounter) return;
+    const { aircraft, direction, started, range, contactTime } = encounter;
+    if (contactTime !== undefined) {
+      aircraft.step([]);
+      return;
+    }
+    if (this.parts[0].loose || this.ground) {
+      this.clearEncounter();
+      return;
+    }
+    const age = this.time - started;
+    const rot = new T.Quaternion().setFromEuler(
+      new T.Euler(aircraft.pitch, aircraft.yaw, 0, "YXZ"),
+    );
+    const nose = aircraft.parts[1];
+    // Script the intercept against the current player pose, so turns and climbs
+    // during the encounter still lead to contact.
+    const closingSpeed = range / 2.8;
+    const gap = Math.max(0, range - age * closingSpeed);
+    aircraft.pos
+      .copy(this.parts[0].mesh.position)
+      .addScaledVector(direction, gap)
+      .sub(nose.home.clone().applyQuaternion(rot));
+    aircraft.vel.copy(this.vel).addScaledVector(direction, -closingSpeed);
+    for (const part of aircraft.parts) {
+      part.mesh.position.copy(part.home).applyQuaternion(rot).add(aircraft.pos);
+      part.mesh.quaternion.copy(rot);
+    }
+    for (const incoming of aircraft.parts) {
+      if (!incoming.mesh.visible) continue;
+      for (const player of this.parts) {
+        if (player.loose || !player.mesh.visible) continue;
+        if (
+          incoming.mesh.position.distanceToSquared(player.mesh.position) >
+          (incoming.radius + player.radius) ** 2
+        )
+          continue;
+        const force = clamp(64 + closingSpeed * 0.4, 72, 99);
+        encounter.contactTime = this.time;
+        this.hit(player, force, false, direction.clone().negate());
+        aircraft.hit(incoming, force, false, direction);
+        return;
+      }
+    }
+  }
+  private clearEncounter() {
+    if (!this.encounter) return;
+    const { aircraft } = this.encounter;
+    this.root.remove(aircraft.root);
+    aircraft.dispose();
+    this.encounter = undefined;
+  }
+  dispose() {
+    this.clearEncounter();
+    for (const part of this.parts)
+      if (part.intact !== part.mesh.geometry) part.intact.dispose();
+    dispose(this.root);
+  }
   private disableEngine(q: Part) {
     this.failed.add(q);
     q.hp = Math.min(q.hp, 0.55);
@@ -209,6 +301,7 @@ export class Sim {
     return (this.seed = (this.seed * 16807) % 2147483647) / 2147483647;
   }
   reset() {
+    this.clearEncounter();
     Object.assign(this, {
       pitch: 0,
       roll: 0,
@@ -291,6 +384,7 @@ export class Sim {
       this.particles.splice(0, this.particles.length - 650);
   }
   drawFx() {
+    this.encounter?.aircraft.drawFx();
     this.fragments.draw();
     const obj = new T.Object3D(),
       color = new T.Color();
@@ -502,7 +596,7 @@ export class Sim {
       }
     }
   }
-  step(keys: string[], mx = 0, my = 0, event?: Emergency) {
+  step(keys: string[], mx = 0, my = 0, event?: EmergencyAction) {
     if (event) this.trigger(event);
     const pilot = !this.controlsLost,
       down = (k: string) => Number(pilot && keys.includes(k)),
@@ -674,6 +768,7 @@ export class Sim {
         q.mesh.rotateZ(bend);
       }
     }
+    this.stepEncounter();
     for (const q of this.parts) {
       const m = q.mesh,
         x = m.position;
