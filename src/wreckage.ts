@@ -146,6 +146,7 @@ export function buckle(q: Part, damage: number) {
   g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
   g.setAttribute("surfaceFinish", new T.Float32BufferAttribute(finishes, 2));
   fracture.write(g);
+  if (q.skin !== q.intact) q.skin.dispose();
   q.mesh.geometry = q.skin = g;
   q.mesh.material.color.setScalar(0.83 - 0.28 * damage);
 }
@@ -176,7 +177,12 @@ export function airflow(q: Part, dt: number) {
 
 // Cut small polygonal patches out of the buckled skin. Each returned patch
 // supplies the position, surface normal and paint for a departing chip.
-export function tear(q: Part, damage: number, rand: () => number) {
+export function tear(
+  q: Part,
+  damage: number,
+  rand: () => number,
+  bellyRadius = 0,
+) {
   const geometry = q.mesh.geometry;
   const sampler = new MeshSurfaceSampler(q.mesh).build();
   Object.assign(sampler, { randomFunction: rand });
@@ -191,11 +197,20 @@ export function tear(q: Part, damage: number, rand: () => number) {
     0.12,
     Math.min(q.radius * 0.28, Math.max(q.size.x, q.size.y, q.size.z) * 0.055),
   );
-  for (let i = 0; i < 4 + Math.floor(damage * 4); i++) {
+  for (let i = 0; i < (bellyRadius ? 1 : 4 + Math.floor(damage * 4)); i++) {
     const pos = new T.Vector3(),
       normal = new T.Vector3(),
       color = new T.Color();
-    sampler.sample(pos, normal, color);
+    // Sample actual remaining skin so successive cuts follow the airframe contour.
+    let attempts = 0;
+    do {
+      sampler.sample(pos, normal, color);
+      if (++attempts > 120) return [];
+    } while (
+      bellyRadius &&
+      (pos.y > -q.radius * (bellyRadius > q.radius * 0.5 ? 0.46 : 0.69) ||
+        normal.y > -0.35)
+    );
     normal.normalize();
     const u = new T.Vector3()
       .crossVectors(
@@ -206,7 +221,7 @@ export function tear(q: Part, damage: number, rand: () => number) {
       )
       .normalize();
     const v = new T.Vector3().crossVectors(normal, u).normalize();
-    const radius = scale * (0.7 + rand() * 0.7);
+    const radius = bellyRadius || scale * (0.7 + rand() * 0.7);
     const planes: T.Plane[] = [];
     for (let j = 0; j < 6; j++) {
       const a = (j * Math.PI) / 3;
@@ -217,7 +232,9 @@ export function tear(q: Part, damage: number, rand: () => number) {
       planes.push(new T.Plane(direction, radius - direction.dot(pos)));
     }
     // Cut through both skins of thin plates, but keep hull damage local.
-    const depth = surface(q) ? q.size.length() : radius * 0.24;
+    const depth = surface(q)
+      ? q.size.length()
+      : radius * (bellyRadius ? 0.6 : 0.24);
     planes.push(new T.Plane(normal, depth - normal.dot(pos)));
     planes.push(new T.Plane(normal.clone().negate(), depth + normal.dot(pos)));
     holes.push({ pos, normal, color, radius, planes });
@@ -283,6 +300,15 @@ export function tear(q: Part, damage: number, rand: () => number) {
     for (const hole of holes) {
       const next: Vertex[][] = [];
       for (const polygon of remaining) {
+        if (
+          bellyRadius &&
+          hole.planes.some((plane) =>
+            polygon.every((v) => plane.distanceToPoint(v.p) < 0),
+          )
+        ) {
+          next.push(polygon);
+          continue;
+        }
         let inside = polygon;
         for (const plane of hole.planes) {
           if (inside.length < 3) break;
@@ -304,7 +330,7 @@ export function tear(q: Part, damage: number, rand: () => number) {
     new T.Float32BufferAttribute(finishes, 2),
   );
   fracture.write(result);
-  geometry.dispose();
+  if (geometry !== q.intact) geometry.dispose();
   q.mesh.geometry = q.skin = result;
   return holes;
 }

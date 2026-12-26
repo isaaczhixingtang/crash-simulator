@@ -45,6 +45,10 @@ const rows: [
   ["Gulfstream G650", 30.4, 30.4, 2.57, 2, 57, 265, "Private", 0.33],
   ["Learjet 75", 17.7, 14, 1.56, 2, 50, 225, "Private", 0.2],
   ["Beechcraft King Air", 13.4, 16.6, 1.65, 2, 39, 150, "Private", 0.06],
+  ["McDonnell Douglas DC-10", 55.5, 50.4, 6.02, 3, 73, 253, "Commercial", 0.31],
+  ["McDonnell Douglas MD-11", 61.2, 51.7, 6.02, 3, 77, 263, "Commercial", 0.32],
+  ["Lockheed L-1011 TriStar", 54.2, 47.3, 5.97, 3, 70, 249, "Commercial", 0.29],
+  ["Boeing 727", 46.7, 32.9, 3.76, 3, 67, 247, "Commercial", 0.34],
 ];
 export const fleet = rows.map(
   ([name, l, w, d, n, stall, max, type, sweep], id) => ({
@@ -152,7 +156,7 @@ export function model(p: Plane, livery?: Case) {
     prop = [13, 17, 18, 21].includes(id),
     small = id === 17 || id === 18,
     high = [13, 14, 15, 17].includes(id),
-    rear = [12, 19, 20].includes(id),
+    rear = [12, 19, 20, 25].includes(id),
     delta = id === 7;
   const [white, blue, accent] =
     livery?.paint ??
@@ -179,6 +183,10 @@ export function model(p: Plane, livery?: Case) {
       [0xf4f1e8, 0x253848, 0x9f885e],
       [0xe7edf1, 0x283e64, 0x9babb7],
       [0xece6d9, 0x563d37, 0xb48b59],
+      [0xf3f4ef, 0x164b89, 0xef7338],
+      [0xf5f2ee, 0x462569, 0xf18c2f],
+      [0xf1ede6, 0x007e85, 0xd6ad62],
+      [0xeceff2, 0xa52b38, 0x243865],
     ][id];
   const dark = 0x182c3a,
     metal = 0x98a4aa;
@@ -207,8 +215,23 @@ export function model(p: Plane, livery?: Case) {
     parent: number,
     side = 0,
     fractureNeighbors: readonly number[] = [],
+    enginePivot?: number[],
   ) {
-    const [x, y, z, radius] = aircraftCollision[id][parts.length];
+    // Trijets share the transport layout, with an extra tail engine before the gear.
+    const slot = parts.length;
+    const [x, y, z, radius] =
+      enginePivot ??
+      (n === 3
+        ? aircraftCollision[0][kind === "gear" ? slot - 1 : slot].map(
+            (v, i) =>
+              v *
+              (i === 2
+                ? l / 39.5
+                : i === 0 && kind !== "gear"
+                  ? w / 35.8
+                  : r / 1.88),
+          )
+        : aircraftCollision[id][slot]);
     const home = new V(x, y, z);
     const mesh = batch(group, true);
     mesh.geometry.computeBoundingBox();
@@ -515,7 +538,7 @@ export function model(p: Plane, livery?: Case) {
           );
         }
         if (!small && p.type !== "Cargo" && id !== 21) {
-          const stride = (r * (rear ? 0.65 : 0.34)) / l;
+          const stride = (r * (rear && id !== 25 ? 0.65 : 0.34)) / l;
           const decks = id === 3 ? [1.43, 0.97] : [1.43];
           for (const deck of decks)
             for (
@@ -804,7 +827,7 @@ export function model(p: Plane, livery?: Case) {
         (delta ? 0.026 : id === 12 ? 0.072 : 0.041) * f)
     );
   };
-  const tipForm = [0, 1, 2, 3, 5, 6, 19, 20].includes(id);
+  const tipForm = [0, 1, 2, 3, 5, 6, 19, 20, 23].includes(id);
   const rake = [4, 16].includes(id);
   const dihedral = (f: number) =>
     r * f * (id === 4 ? 1.48 : transport ? -0.29 : id === 12 ? 0.46 : 0.78);
@@ -851,7 +874,7 @@ export function model(p: Plane, livery?: Case) {
             s,
             true,
           );
-          if (id === 1 || id === 3)
+          if (id === 1 || id === 3 || id === 23)
             foil(
               (f) => [
                 x + s * r * 0.13 * f,
@@ -926,7 +949,7 @@ export function model(p: Plane, livery?: Case) {
       parent = finish("wing", parent, s, neighbors);
     }
     const twin = [9, 10, 11, 12, 15].includes(id);
-    const ty = [14, 19, 20].includes(id) ? r * 3.23 : r * 0.39;
+    const ty = [14, 19, 20, 25].includes(id) ? r * 3.23 : r * 0.39;
     // Concorde's split elevons share the original stabilizer damage slots.
     foil(
       (f) =>
@@ -941,7 +964,7 @@ export function model(p: Plane, livery?: Case) {
           : [
               s * w * (id === 12 ? 0.235 : 0.191) * f,
               ty + r * 0.39 * f,
-              l * (0.393 + 0.073 * f),
+              l * ((id === 25 ? 0.463 : 0.393) + 0.073 * f),
               l * (0.128 - 0.092 * f),
               r * (0.23 - 0.164 * f),
             ],
@@ -958,12 +981,22 @@ export function model(p: Plane, livery?: Case) {
       const x = twin
         ? s * w * (id === 12 ? 0.18 : id === 10 ? 0.085 : 0.115)
         : 0;
-      const h = r * (id === 14 ? 3.48 : twin ? 2.33 : 3.45);
+      const h =
+        r *
+        (id === 25
+          ? 3.42
+          : n === 3
+            ? 4.15
+            : id === 14
+              ? 3.48
+              : twin
+                ? 2.33
+                : 3.45);
       const fin = (f: number): Station => [
         x + (id === 10 || id === 11 ? s * r * 1.04 * f : 0),
         r * 0.31 + h * f,
-        l * (0.393 + 0.104 * f),
-        l * (0.178 - 0.123 * f),
+        l * ((n === 3 ? 0.417 : 0.393) + (n === 3 ? 0.08 : 0.104) * f),
+        l * (n === 3 ? 0.137 - 0.082 * f : 0.178 - 0.123 * f),
         r * (0.25 - 0.191 * f),
       ];
       foil(fin, 0, 1, blue, s, true, [], [4]);
@@ -1011,32 +1044,41 @@ export function model(p: Plane, livery?: Case) {
     }
     if (n === 1 && s === 1) continue;
     for (let k = 0; k < Math.ceil(n / 2); k++) {
+      const centerline = n === 3 && k === 1;
+      if (centerline && s < 0) continue;
+      const duct = centerline && (id === 24 || id === 25);
       const f = 0.327 + 0.237 * k;
-      const x = small
+      const x = centerline
         ? 0
-        : jet
-          ? s * (n === 1 ? 0 : 0.69 * r)
-          : rear
-            ? s * r * (id === 12 ? 1.75 : 1.46)
-            : delta
-              ? s * w * (0.26 + 0.124 * k)
-              : (s * w * f) / 2;
-      const y = small
-        ? 0
-        : jet
-          ? -0.28 * r
-          : rear
-            ? r * (id === 12 ? 0.77 : 0.36)
-            : wy + dihedral(f) + r * (prop ? -0.14 : -0.78);
-      const z = small
-        ? -0.465 * l
-        : jet
-          ? 0.375 * l
-          : rear
-            ? (id === 12 ? 0.224 : 0.29) * l
-            : delta
-              ? 0.193 * l
-              : pos(f) - (prop ? 0.09 * l : chord(f) * 0.43 + r * 0.32);
+        : small
+          ? 0
+          : jet
+            ? s * (n === 1 ? 0 : 0.69 * r)
+            : rear
+              ? s * r * (id === 12 ? 1.75 : 1.46)
+              : delta
+                ? s * w * (0.26 + 0.124 * k)
+                : (s * w * f) / 2;
+      const y = centerline
+        ? r * (duct ? 1.24 : 1.96)
+        : small
+          ? 0
+          : jet
+            ? -0.28 * r
+            : rear
+              ? r * (id === 12 ? 0.77 : 0.36)
+              : wy + dihedral(f) + r * (prop ? -0.14 : -0.78);
+      const z = centerline
+        ? l * (duct ? 0.354 : 0.39)
+        : small
+          ? -0.465 * l
+          : jet
+            ? 0.375 * l
+            : rear
+              ? (id === 12 ? 0.224 : 0.29) * l
+              : delta
+                ? 0.193 * l
+                : pos(f) - (prop ? 0.09 * l : chord(f) * 0.43 + r * 0.32);
       const a =
         r *
         (small
@@ -1054,15 +1096,16 @@ export function model(p: Plane, livery?: Case) {
                     : [1, 4, 5, 16].includes(id)
                       ? 0.71
                       : 0.61);
-      const parent =
-        jet || rear
+      const parent = centerline
+        ? 4
+        : jet || rear
           ? 3
           : small
             ? 1
             : parts.findIndex((q) => q.side === s && q.kind === "wing") +
               Math.floor(f * 3);
       const mountNeighbors =
-        !jet && !prop && !delta && !rear ? [-1, parent] : [];
+        !centerline && !jet && !prop && !delta && !rear ? [-1, parent] : [];
       const { put, tube } = tools();
       function nacelle(
         profile: [number, number][],
@@ -1293,7 +1336,55 @@ export function model(p: Plane, livery?: Case) {
           ? new V(s * r * 0.78, y * 0.57, z + a * 0.27)
           : new V(wx, wingY + r * 0.06, Math.max(z + 0.82 * a, wz - wc * 0.39));
         const casing = new V(x, y + (rear ? 0 : a * 0.68), z + a * 0.3);
-        if (rear) {
+        if (duct) {
+          // The low inlet feeds a curved duct to the exhaust in the tail cone.
+          const outlet = new V(0, r * 0.45, l * 0.51);
+          const path = new T.CatmullRomCurve3([
+            new V(0, y, z),
+            new V(0, y * 0.93, z + a),
+            new V(0, r * 0.49, l * 0.456),
+            outlet,
+          ]);
+          put(
+            new T.TubeGeometry(path, 24, a * 0.84, 32, false),
+            white,
+            0,
+            0,
+            0,
+          );
+          tube(
+            metal,
+            0,
+            outlet.y,
+            outlet.z,
+            a * 0.85,
+            a * 0.72,
+            a * 0.62,
+            32,
+            "alloy",
+          );
+          tube(
+            dark,
+            0,
+            outlet.y,
+            outlet.z + a * 0.32,
+            a * 0.65,
+            a * 0.65,
+            a * 0.03,
+            32,
+            "lining",
+          );
+        } else if (centerline) {
+          // Straight-through nacelle carried above the fuselage at the fin root.
+          const fairing = put(
+            new T.SphereGeometry(1, 24, 16),
+            blue,
+            0,
+            r * 1.15,
+            z + a * 0.48,
+          );
+          fairing.scale.set(a * 0.42, r * 0.94, a * 0.94);
+        } else if (rear) {
           const center = casing.clone().lerp(attachment, 0.5);
           const mount = put(
             new T.SphereGeometry(1, 18, 10),
@@ -1437,7 +1528,13 @@ export function model(p: Plane, livery?: Case) {
           "paint",
         );
       }
-      finish("engine", parent, s, mountNeighbors);
+      finish(
+        "engine",
+        parent,
+        centerline ? 0 : s,
+        mountNeighbors,
+        n === 3 ? [x, y, z, a] : undefined,
+      );
     }
   }
   for (const s of [0, 1, -1]) {
