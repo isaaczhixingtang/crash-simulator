@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import * as T from "three";
 import assert from "node:assert/strict";
 import { Sim } from "../src/sim";
 import { fleet } from "../src/fleet";
@@ -388,4 +389,84 @@ test("surviving skin loses area at the origins of its departing chips and resets
   });
   s.reset();
   assert.equal(q.mesh.geometry, intact);
+});
+
+test("detached geometry and rotated shards contact the terrain at their visible surfaces", () => {
+  const s = fresh();
+  const wing = s.parts.find((q) => q.kind === "wing")!;
+  s.detach(wing, 10, new T.Vector3(0, 1, 0));
+  wing.mesh.position.set(0, 0, 0);
+  wing.mesh.rotation.set(0.2, 0.1, 0.35);
+  wing.vel.set(0, 0, 0);
+  wing.spin.set(0, 0, 0);
+  const shard = {
+    pos: wing.home.clone().set(100, 0, 0),
+    vel: wing.home.clone().set(1, 0, 0),
+    spin: wing.home.clone().set(0, 0, 0),
+    rotation: wing.mesh.rotation.clone().set(0, 0, Math.PI / 2),
+    size: wing.home.clone().set(4, 0.2, 2),
+    asleep: false,
+  };
+  s.fragments.pieces.push(shard);
+  s.step([]);
+  const v = wing.home.clone();
+  let min = Infinity;
+  for (const part of [wing, ...(s.assemblies.get(wing) ?? [])]) {
+    const geometry = part.mesh.geometry.attributes.position;
+    for (let i = 0; i < geometry.count; i++) {
+      v.fromBufferAttribute(geometry, i)
+        .applyQuaternion(part.mesh.quaternion)
+        .add(part.mesh.position);
+      min = Math.min(min, v.y);
+    }
+  }
+  assert(Math.abs(min) < 0.001, `wing surface gap: ${min}`);
+  let shardMin = Infinity;
+  const vertices = s.fragments.mesh.geometry.attributes.position;
+  for (let i = 0; i < vertices.count; i++) {
+    v.fromBufferAttribute(vertices, i)
+      .multiply(shard.size)
+      .applyEuler(shard.rotation)
+      .add(shard.pos);
+    shardMin = Math.min(shardMin, v.y);
+  }
+  assert(Math.abs(shardMin) < 0.001, `shard surface gap: ${shardMin}`);
+});
+
+test("wreckage follows sloping terrain across aircraft and shards still sink in water", () => {
+  for (const plane of [fleet[0], fleet[5], fleet[15]]) {
+    const s = new Sim(plane, 2);
+    const part = s.parts.find((q) => q.kind === "engine")!;
+    s.detach(part, 5, new T.Vector3(0, 1, 0));
+    part.mesh.position.set(400, height(2, 400, 30) - 20, 30);
+    part.mesh.rotation.set(0.2, 0.4, -0.3);
+    part.vel.set(0, 0, 0);
+    part.spin.set(0, 0, 0);
+    s.step([]);
+    let min = Infinity;
+    const point = new T.Vector3();
+    for (const member of [part, ...(s.assemblies.get(part) ?? [])]) {
+      const vertices = member.mesh.geometry.attributes.position;
+      for (let i = 0; i < vertices.count; i++) {
+        point
+          .fromBufferAttribute(vertices, i)
+          .applyQuaternion(member.mesh.quaternion)
+          .add(member.mesh.position);
+        min = Math.min(min, point.y - height(2, point.x, point.z));
+      }
+    }
+    assert(Math.abs(min) < 0.001, `${plane.name}: terrain gap ${min}`);
+  }
+  const s = new Sim(fleet[0], 3);
+  const piece = {
+    pos: new T.Vector3(0, -0.5, 0),
+    vel: new T.Vector3(0, -1, 0),
+    spin: new T.Vector3(),
+    rotation: new T.Euler(),
+    size: new T.Vector3(1, 0.2, 1),
+    asleep: false,
+  };
+  s.fragments.pieces.push(piece);
+  s.fragments.step(3, 1 / 90);
+  assert(piece.pos.y < -0.5 && !piece.asleep);
 });

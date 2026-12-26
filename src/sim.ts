@@ -4,6 +4,7 @@ import * as T from "three";
 import { model, V, type Plane } from "./fleet";
 import { height, world } from "./world";
 import { Fragments } from "./fragments";
+import { groundCorrection } from "./ground-contact";
 export const emergencies = [
   "Wing break",
   "Engine failure",
@@ -577,24 +578,46 @@ export class Sim {
         m.rotateX(q.spin.x * dt);
         m.rotateY(q.spin.y * dt);
         m.rotateZ(q.spin.z * dt);
-        // Project the tumbling section's bounding box onto the ground normal.
-        let clearance = q.radius;
+        // Test the rendered geometry, including every carried section. A box
+        // centered on the collision origin can sit well below the actual skin.
+        let correction = h + q.radius - x.y;
         if (m.visible) {
-          const localUp = up
-            .clone()
-            .applyQuaternion(m.quaternion.clone().invert());
-          const support = (part: Part) =>
-            (Math.abs(localUp.x) * part.size.x +
-              Math.abs(localUp.y) * part.size.y +
-              Math.abs(localUp.z) * part.size.z) /
-            2;
-          clearance = support(q);
-          for (const member of this.assemblies.get(q) ?? []) {
-            const offset = member.home.clone().sub(q.home).dot(localUp);
-            clearance = Math.max(clearance, support(member) - offset);
+          if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+          const members = this.assemblies.get(q) ?? [];
+          const reach = Math.max(
+            m.geometry.boundingSphere!.radius +
+              m.geometry.boundingSphere!.center.length(),
+            ...members.map(
+              (member) => member.home.distanceTo(q.home) + member.size.length(),
+            ),
+          );
+          correction = -Infinity;
+          if (x.y < h + reach * 2 + 5) {
+            correction = groundCorrection(
+              this.map,
+              m.geometry,
+              x,
+              m.quaternion,
+            );
+            for (const member of members) {
+              const memberPosition = member.home
+                .clone()
+                .sub(q.home)
+                .applyQuaternion(m.quaternion)
+                .add(x);
+              correction = Math.max(
+                correction,
+                groundCorrection(
+                  this.map,
+                  member.mesh.geometry,
+                  memberPosition,
+                  m.quaternion,
+                ),
+              );
+            }
           }
         }
-        if (x.y < h + clearance) {
+        if (correction > 0) {
           if (m.visible && -q.vel.y > (water ? 45 : 32) * q.cohesion)
             this.shatter(q, -q.vel.y, up, q.vel);
           if (water) {
@@ -602,7 +625,7 @@ export class Sim {
             q.vel.multiplyScalar(0.94);
             if (x.y < -2 * p.r) m.visible = false;
           } else {
-            x.y = h + clearance;
+            x.y += correction;
             q.vel.y = Math.abs(q.vel.y) * 0.28;
             q.vel.multiplyScalar(0.983);
             q.spin.multiplyScalar(0.954);
