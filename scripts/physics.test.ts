@@ -753,3 +753,39 @@ test("recorded collision input reproduces approach, contact and wreckage after r
   assert.deepEqual(fly(), original);
   s.dispose();
 });
+
+test("landing gear doors, extension, reversal, jam and reset", () => {
+  for (const plane of [fleet[0], fleet[8], fleet[17]]) {
+    const s = new Sim(plane, 0, world(0));
+    s.step(["g"]);
+    for (let i = 0; i < 35; i++) s.step([]);
+    assert(s.gearProgress > 0 && s.gearProgress < 0.25);
+    assert(
+      s.parts
+        .filter((part) => part.kind === "gear")
+        .every((part) => !part.mesh.visible),
+    );
+    assert(s.gearDoors.some(({ hinge }) => Math.abs(hinge.rotation.z) > 0.1));
+    for (let i = 0; i < 80; i++) s.step([]);
+    const midway = s.gearProgress;
+    assert(midway > 0.25 && midway < 1);
+    assert(
+      s.parts
+        .filter((part) => part.kind === "gear")
+        .every((part) => part.mesh.visible),
+    );
+    s.step(["g"]);
+    assert(s.gearProgress < midway);
+    s.step(["g"]);
+    assert(s.gearProgress > midway - 1 / 270 - 1e-8);
+    s.trigger("Landing gear jam");
+    const frozen = s.gearProgress;
+    for (let i = 0; i < 20; i++) s.step([]);
+    assert.equal(s.gearProgress, frozen);
+    s.reset();
+    assert.equal(s.gearProgress, 0);
+    for (let i = 0; i < 300; i++) s.step(i === 0 ? ["g"] : []);
+    assert.equal(s.gearProgress, 1);
+    s.dispose();
+  }
+});

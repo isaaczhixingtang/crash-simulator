@@ -1531,17 +1531,6 @@ export function model(p: Plane) {
         );
       }
     }
-    if (!small) {
-      const door = put(
-        new T.SphereGeometry(1, 16, 8),
-        white,
-        x - (s || 1) * 0.16 * r,
-        -1.21 * r,
-        z + 0.25 * r,
-      );
-      door.scale.set(0.05 * r, 0.62 * r, 0.47 * r);
-      door.rotation.z = (s || 1) * 0.18;
-    }
     finish("gear", s ? 0 : 2, s);
   }
   return parts;

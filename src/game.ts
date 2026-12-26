@@ -50,6 +50,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     paused: false,
     mouse: false,
     sound: false,
+    gearCamera: false,
     warning: undefined as ReturnType<typeof terrainWarning>,
     pause(value: boolean) {
       game.paused = value;
@@ -121,6 +122,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
         paused: false,
         slow: replay,
         mouse: false,
+        gearCamera: false,
       });
       if (replay) {
         const encounter = history.findIndex(
@@ -141,7 +143,11 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       if (k === "p") game.start(true, true);
       if (k === " ") game.slow = !game.slow;
       if (k === "m") game.mouse = !game.mouse;
-      if (k === "c") yaw = (yaw + Math.PI / 2) % (Math.PI * 2);
+      if (k === "v") game.gearCamera = !game.gearCamera;
+      if (k === "c") {
+        game.gearCamera = false;
+        yaw = (yaw + Math.PI / 2) % (Math.PI * 2);
+      }
       if (
         !game.replay &&
         !game.paused &&
@@ -339,6 +345,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
         target.lerp(aircraft.pos, 0.5 * framing);
       }
     }
+    camera.up.set(0, 1, 0);
     camera.position
       .set(
         Math.sin(angle) * Math.cos(tilt),
@@ -353,6 +360,24 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     );
     if (play) target.y += scale * 0.065 * (wreck ? 1 - crash : 1);
     camera.lookAt(target);
+    if (play && game.gearCamera) {
+      const attitude = new T.Quaternion().setFromEuler(
+        new T.Euler(sim.pitch, sim.yaw, sim.roll, "YXZ"),
+      );
+      const gearTarget = new T.Vector3(0, -p.r, -p.l * 0.13)
+        .applyQuaternion(attitude)
+        .add(sim.pos);
+      camera.position
+        .set(p.r * 2.8, -p.l * 0.85, -p.l * 0.13)
+        .applyQuaternion(attitude)
+        .add(sim.pos);
+      camera.position.y = Math.max(
+        height(sim.map, camera.position.x, camera.position.z) + 0.5,
+        camera.position.y,
+      );
+      camera.up.set(1, 0, 0).applyQuaternion(attitude);
+      camera.lookAt(gearTarget);
+    }
     if (!play) camera.translateY(scale * 0.068);
     light(sim.pos);
     flash.position.copy(sim.pos);

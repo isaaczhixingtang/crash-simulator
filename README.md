@@ -18,6 +18,7 @@ For a first crash, start the 737 at the airport. Hold ↑ for about a second to 
 | B | Hold brakes |
 | M | Toggle mouse steering. Move toward the screen center to neutralize input |
 | Drag / scroll / C | Orbit / zoom / cycle camera |
+| V | Toggle landing gear camera |
 | Space | Switch between normal and quarter speed |
 | P | Replay the last six recorded seconds, initially at quarter speed |
 | R / Esc | Restart / return to the selector |
