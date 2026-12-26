@@ -35,40 +35,78 @@ for (const c of cases)
           );
         }
         s.reset();
-        if (["glide", "rain", "shutdown"].includes(c.hazard))
-          assert.equal(s.runningEngines, 0);
-        if (["fan", "cargo", "fire", "pylons"].includes(c.hazard))
-          assert.equal(s.runningEngines, s.p.n / 2);
-        let result = "";
-        for (let i = 0; i < 42 / dt && !result; i++) {
+        assert.equal(s.ground, c.groundStart);
+        assert.equal(s.emergencyActive, false);
+        assert.equal(s.failed.size, 0);
+        assert.ok(
+          c.groundStart ? s.vel.length() === 0 : s.vel.y > 0 && s.pos.z > 2000,
+        );
+        let result = "",
+          activated = false;
+        for (let i = 0; i < 90 / dt && !result; i++) {
           const keys: string[] = [];
-          if (s.ground) keys.push("b", "s");
+          if (c.groundStart)
+            keys.push(...(s.emergencyActive ? ["b", "s"] : ["w"]));
+          else if (s.ground) keys.push("b", "s");
           else {
-            if (s.throttle < 0.24 && s.runningEngines === s.p.n) keys.push("w");
-            if (s.roll < -0.012) keys.push("arrowleft");
-            if (s.pitch < -0.043) keys.push("arrowdown");
-            if (c.water && s.pos.y < 8 && s.pitch < -0.026)
-              keys.push("arrowdown");
-            if (!c.water && s.pitch > -0.036 && c.hazard !== "low")
-              keys.push("arrowup");
+            const target = s.p.stall * (s.emergencyActive ? 1.15 : 1.45);
+            if (s.runningEngines === s.p.n) {
+              if (-s.vel.z > target + 1) keys.push("s");
+              if (-s.vel.z < target - 1) keys.push("w");
+            }
+            if (s.pos.z < 480 && !c.water && !s.gear) keys.push("g");
+            const height = s.pos.y - s.p.r * (c.water ? 1.55 : 2.7);
+            const slope =
+              i * dt < 5
+                ? 0.055
+                : Math.max(-0.075, -height / Math.max(100, s.pos.z + 320));
+            const pitch =
+              i * dt < 5
+                ? 0.055
+                : c.water && height < 6
+                  ? -0.019
+                  : Math.min(-0.012, slope);
+            if (s.pitch < pitch - 0.002) keys.push("arrowdown");
+            if (s.pitch > pitch + 0.002) keys.push("arrowup");
+            if (s.roll < -0.008) keys.push("arrowleft");
+            if (s.roll > 0.008) keys.push("arrowright");
+            if (s.yaw < -0.003) keys.push("q");
+            if (s.yaw > 0.003) keys.push("e");
           }
           const v = s.vel.y;
           s.step(keys);
+          if (!activated && s.emergencyActive) {
+            activated = true;
+            if (!c.groundStart) assert.ok(s.time >= c.onset);
+            else assert.equal(s.failed.size, 0);
+            if (["glide", "rain", "shutdown"].includes(c.hazard))
+              assert.equal(s.runningEngines, 0);
+            if (["fan", "cargo", "pylons"].includes(c.hazard))
+              assert.equal(s.runningEngines, s.p.n / 2);
+          }
           result = recoveryResult(s, c, v);
         }
+        assert.ok(activated);
         assert.match(
           result,
           /^Safe/,
           JSON.stringify({ result, pos: s.pos, v: s.vel, t: s.time }),
         );
         s.reset();
-        if (c.water) {
+        if (c.groundStart) {
+          assert.equal(recoveryResult(s, c, 0), "");
+          s.pos.z = -c.dangerAt;
+          assert.match(recoveryResult(s, c, 0), /hazard/);
+        } else if (c.water) {
+          s.pitch = -0.052;
           s.pos.set(0, 1.5 * s.p.r, -100);
           assert.match(recoveryResult(s, c, -3), /Nose too low/);
           s.pitch = 0;
           s.gearProgress = 1;
           assert.match(recoveryResult(s, c, -2), /gear/);
         } else {
+          s.emergencyActive = true;
+          s.gearProgress = 1;
           s.ground = true;
           s.pos.z = -100;
           assert.equal(recoveryResult(s, c, -7), "Hard touchdown");

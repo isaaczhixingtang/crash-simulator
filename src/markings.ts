@@ -110,6 +110,12 @@ export function markings(
         "AirAsia",
         "PIA",
         "LH",
+        "KLM",
+        "ET",
+        "Lion",
+        "TWA",
+        "CAL",
+        "Flash",
       ][c.id];
       disc(c.id === 12 || c.id === 31 ? accent : base, 119);
       ctx.fillStyle = primary;

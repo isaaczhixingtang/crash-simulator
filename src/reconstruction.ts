@@ -1,3 +1,4 @@
+import { activate } from "./recovery";
 import type { Sim } from "./sim";
 import type { Case } from "./history";
 import { elevation } from "./locations";
@@ -9,8 +10,10 @@ export function direct(s: Sim, c: Case, t: number) {
   const shot = Math.floor(t / shotLength),
     u = t / shotLength - shot,
     h = c.hazard;
+  if (shot > 0) activate(s, c);
   const departing =
-    [
+    c.id >= 32 ||
+    ([
       "construction",
       "shift",
       "fire",
@@ -19,7 +22,8 @@ export function direct(s: Sim, c: Case, t: number) {
       "glide",
       "cargo",
       "smoke",
-    ].includes(h) && c.id !== 30;
+    ].includes(h) &&
+      c.id !== 30);
   const overrun =
     ["wet", "tailwind", "fast", "reverse", "delay", "snow", "storm"].includes(
       h,
@@ -57,7 +61,7 @@ export function direct(s: Sim, c: Case, t: number) {
       y = 40 * (1 - u);
     }
     if (h === "construction") {
-      x = 370;
+      x = 0;
       z = -250 - u * 680;
       y = 0;
       pitch = 0;
@@ -84,7 +88,7 @@ export function direct(s: Sim, c: Case, t: number) {
     }
     if (landed) z = 200 - 680 * u;
     if (h === "construction") {
-      x = 370;
+      x = 0;
       z = -930 - 340 * f;
       y = 0;
       pitch = 0;
@@ -115,13 +119,45 @@ export function direct(s: Sim, c: Case, t: number) {
       y = 35 * (1 - f) + 8 * Math.abs(Math.sin(8 * f));
     }
   }
+  if (c.id === 4 && shot === 0) {
+    y = 0;
+    roll = 0;
+    pitch = 0;
+    z = -70 - 1510 * u * u;
+  }
+  if (c.id === 11 && shot === 0) {
+    y = 0;
+    roll = 0;
+    pitch = 0;
+    z = -60 - 190 * u * u;
+  }
+  if (c.id === 32) {
+    x = 0;
+    y = 0;
+    pitch = 0;
+    roll = 0;
+    z = -60 - 1320 * (t / duration) ** 2;
+  }
+  if (c.id >= 33 && shot > 0) {
+    const f = (t - shotLength) / (2 * shotLength);
+    x = 0;
+    z = 2000 - 1400 * f;
+    y = 300 + 100 * Math.sin(f * Math.PI) - 255 * f * f;
+    pitch =
+      h === "trim" ? 0.04 - 0.24 * f + 0.08 * Math.sin(17 * f) : -0.33 * f * f;
+    roll = (h === "upset" ? -1.15 : 0.32) * f;
+  }
   s.gear =
-    !c.water &&
-    !(
-      (shot === 0 && departing) ||
-      (c.id === 30 && shot === 1) ||
-      (h === "idle" && shot === 2)
-    );
+    (c.id === 4 && shot === 0) ||
+    c.id === 32 ||
+    c.id === 11 ||
+    (c.id < 32 &&
+      !c.water &&
+      !(
+        (shot === 0 && departing) ||
+        (c.id === 30 && shot === 1) ||
+        (h === "idle" && shot === 2)
+      ));
   s.gearProgress = Number(s.gear);
   s.pos.set(x, Math.max(0, y) + s.p.r * (s.gear ? 2.7 : 1.6) + 0.55, z);
   s.vel.set(0, 0, -speed);
@@ -131,6 +167,13 @@ export function direct(s: Sim, c: Case, t: number) {
   // The initial shot precedes the failure. Suppress smoke until the upset.
   s.step([]);
   if (shot === 0) s.particles.length = 0;
+  if (
+    (h === "tank" || h === "fatigue") &&
+    shot === 2 &&
+    u > 0.25 &&
+    !s.parts[4].loose
+  )
+    s.trigger("Tail separation");
   if (h === "pylons" && shot > 0)
     for (const q of s.failed) {
       const drop = shot === 1 ? u * 6 : 7;

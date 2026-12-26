@@ -1,26 +1,14 @@
-# Change History evidence
+# Change History departures
 
-[Watch the gameplay recording](flow.mp4) · [Scenario register and sources](scenarios.md) · [Automated checks](verification.txt) · [Chrome checks](browser.txt)
+[Gameplay video](flow.mp4) · [38 scenarios and sources](scenarios.md) · [Test output](verification.txt) · [Browser checks](browser.txt)
 
-The silent recording follows US Airways 1549 through selection, all three scenes, automatic takeover, a flare with the down arrow, a safe ditching, the catalog and home. The video runs at about 1.39× speed.
+The silent recording shows the Ethiopian Airlines 302 climb and trim malfunction, then the KLM 4805 reconstruction, automatic runway takeover, acceleration, rejected takeoff and return home. Playback is accelerated to about 1.8×.
 
-| Selection | Flight |
+| Selection and reconstruction | Player control |
 |---|---|
-| [![Start menu](start.png)](start.png) | [![Flight catalog](catalog.png)](catalog.png) |
-| [![Reconstruction](reconstruction.png)](reconstruction.png) | [![Hudson takeover](emergency.png)](emergency.png) |
-| [![Ditching result](success.png)](success.png) | [![Failed approach](failure.png)](failure.png) |
-| [![Heathrow](approach-1.png)](approach-1.png) | [![Runway result](runway-success.png)](runway-success.png) |
+| [![Start](start.png)](start.png) | [![Catalog](catalog.png)](catalog.png) |
+| [![Ethiopian Airlines](reconstruction.png)](reconstruction.png) | [![Initial climb](climb.png)](climb.png) |
+| [![Trim malfunction](emergency.png)](emergency.png) | [![Before takeoff](before-takeoff.png)](before-takeoff.png) |
+| [![Reject takeoff](reject.png)](reject.png) | [![Safe stop](success.png)](success.png) |
 
-## Other aircraft and settings
-
-| Flight | Reconstruction | Recovery |
-|---|---|---|
-| British Airways 38 | [777](livery-1.png) | [Heathrow](approach-1.png) |
-| Air France 4590 | [Concorde](livery-4.png) | [Paris](approach-4.png) |
-| Aloha 243 | [737](livery-5.png) | [Maui](approach-5.png) |
-| China Airlines 605 | [747](livery-9.png) | [Kai Tak](approach-9.png) |
-| Southwest 1380 | [737](livery-14.png) | [Philadelphia](approach-14.png) |
-| Air India Express 812 | [737](livery-19.png) | [Mangaluru](approach-19.png) |
-| Garuda Indonesia 421 | [737](livery-23.png) | [Bengawan Solo](approach-23.png) |
-
-The simulation tests use keyboard inputs at fixed time steps to complete all 32 approaches. The Chrome checks load each reconstruction and skip to each playable aircraft. They exercise failure, retry, braking and runway success at Heathrow, then check that free flight and its emergency picker still work. Frame rate is a two-second headless Chrome sample on the Heathrow approach. It is hardware-dependent.
+The fixed-step tests fly each scenario with keyboard inputs. Chrome checks load each reconstruction and playable departure, test the filters, check runway and airborne failure, retry and return to free flight. Additional approach and runway landing images from the original version are retained for comparison.

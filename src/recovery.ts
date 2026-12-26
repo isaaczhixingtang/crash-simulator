@@ -2,18 +2,36 @@ import type { Sim } from "./sim";
 import type { Case } from "./history";
 
 export function configure(s: Sim, c: Case) {
-  const { hazard: h, water } = c;
-  s.gear = !water;
+  s.emergencyActive = false;
+  s.gear = c.groundStart;
   s.gearProgress = Number(s.gear);
   s.flaps = true;
-  const fast = h === "fast" || h === "tailwind",
-    slow = h === "slow" || h === "sensor";
-  const speed = s.p.stall * (fast ? 1.49 : slow ? 0.96 : 1.22);
-  s.throttle = slow || h === "idle" || fast ? 0 : 0.22;
-  s.pos.set(0, (h === "low" ? 15 : 26) + s.p.r * (water ? 1.4 : 2.7), 490);
-  s.pitch = h === "nose" ? -0.078 : h === "low" ? -0.023 : -0.039;
-  s.roll = h === "upset" ? -0.26 : 0;
-  s.vel.set(0, s.pitch * speed, -speed);
+  s.ground = c.groundStart;
+  s.throttle = c.groundStart ? 0 : 0.32;
+  s.pitch = c.groundStart ? 0 : 0.055;
+  const speed = c.groundStart ? 0 : s.p.stall * 1.32;
+  s.vel.set(0, Math.sin(s.pitch) * speed, -speed);
+  s.pos.set(
+    0,
+    c.groundStart ? s.p.r * 2.7 : 38 + s.p.r * 2.7,
+    c.groundStart ? -60 : c.departureZ,
+  );
+}
+export function activate(s: Sim, c: Case) {
+  if (s.emergencyActive) return;
+  s.emergencyActive = true;
+  const h = c.hazard;
+  if (h === "upset") s.roll = -0.24;
+  if (h === "nose") s.pitch -= 0.058;
+  if (h === "low") s.vel.y -= 5;
+  if (h === "idle" || h === "sensor" || h === "slow") s.throttle = 0;
+  if (h === "fast" || h === "tailwind") s.throttle = 0.72;
+  if (h === "fatigue" || h === "tank") {
+    const q = s.parts[h === "fatigue" ? 4 : 0];
+    q.hp = 0.55;
+    q.mesh.material.color.setScalar(0.46);
+    if (h === "tank") q.heat = 2;
+  }
   if (["glide", "rain", "shutdown"].includes(h))
     s.trigger("Total engine failure");
   if (["cargo", "pylons", "fire", "fan"].includes(h)) {
@@ -63,6 +81,17 @@ export function recoveryResult(s: Sim, c: Case, vy: number) {
     Math.abs(s.pos.x) < (c.water ? (c.hazard === "rain" ? 44 : 360) : 28) &&
     s.pos.z <= 0 &&
     s.pos.z >= -c.length;
+  if (c.groundStart) {
+    if (!within) return "Left the runway";
+    if (c.hazard !== "fire" && !s.emergencyActive && s.holdTime >= 2)
+      return "Safe hold";
+    if (!s.ground) return "Unsafe departure · reject the takeoff";
+    if (-s.pos.z + s.p.l / 2 >= c.dangerAt) return "Runway hazard reached";
+    if (s.emergencyActive && s.brake && s.vel.length() < 1 && s.throttle < 0.05)
+      return "Safe stop";
+    return "";
+  }
+  if (!s.emergencyActive && s.ground) return "Climb after liftoff";
   if (c.water && s.pos.y <= 1.55 * s.p.r) {
     if (!within) return "Missed the ditching zone";
     if (s.gearProgress > 0.05) return "Retract the gear before ditching";

@@ -5,6 +5,8 @@ import type { Case } from "./history";
 export function waterAt(c: Case, x: number, z: number) {
   const a = Math.abs(x),
     k = c.landscape;
+  if (!c.groundStart && z > c.departureZ - 150 && Math.abs(x) < 180)
+    return false;
   if (k === "sea") return true;
   if (k === "hudson") return Math.abs(x - 135 * Math.sin(z / 2200)) < 745;
   if (k === "river")
@@ -30,6 +32,7 @@ export function elevation(c: Case, x: number, z: number) {
   if (waterAt(c, x, z)) return 0;
   const a = Math.abs(x),
     k = c.landscape;
+  if (z > 2150 && a < 200) return 0;
   if (k === "plateau")
     return -Math.min(
       135,
@@ -76,7 +79,7 @@ const strips: Record<number, number[][]> = {
   ],
   10: [[280, -1500, 3050, 0]],
   11: [
-    [370, -1700, 3350, 0],
+    [-370, -1700, 3350, 0],
     [1650, -1770, 3350, 0],
   ],
   12: [[385, -1900, 4440, 0]],
@@ -168,6 +171,26 @@ export function scenery(
   );
   ground.receiveShadow = true;
   root.add(ground);
+  // A short local corridor connects departure and recovery in uninterrupted flight.
+  if (!c.groundStart) {
+    const center = c.departureZ + 1560;
+    box(0x484e53, 0, 0, center, 62, 0.12, 3200);
+    for (let i = 0; i < 76; i++)
+      box(0xffffff, 0, 0.09, center - 1580 + i * 42, 1, 0.03, 20);
+    for (const side of [-1, 1])
+      box(0xffffff, side * 29, 0.09, center, 0.5, 0.02, 3200);
+  }
+  if (c.hazard === "incursion") {
+    const z = -c.dangerAt;
+    box(0xe7ecf0, 0, 7, z, 69, 6, 6);
+    box(0x245582, 0, 7, z, 68, 1.2, 6.3);
+    box(0xbac5cd, 0, 5, z, 12, 1, 60);
+    box(0xf8fafb, -28, 14, z, 10, 16, 1.4);
+    box(0x275198, -28, 16, z, 8, 8, 1.6);
+    for (const offset of [-20, -10, 10, 20])
+      box(0x677884, 4, 3, z + offset, 6, 3, 3);
+  }
+  if (c.hazard === "fire") box(0xb5b5b5, 0, 0.14, -c.dangerAt, 3, 0.1, 0.5);
   if (!c.water) {
     // Approach lighting, runway designator, taxiway and turnoffs.
     for (let z = 15; z <= 420; z += 30) {
@@ -278,7 +301,7 @@ export function scenery(
     box(0xf8faf2, side * 132, 54, -L * 0.28, 26, 2, 26);
     if (id === 11)
       for (let j = 0; j < 7; j++)
-        obstacle(370, -1300 - j * 37, 14, 5, 12, 0xffaa11);
+        obstacle(0, -1300 - j * 37, 14, 5, 12, 0xffaa11);
   } else {
     for (let j = 0; j < 950; j++) {
       const x = (random() - 0.5) * (k === "river" ? 140 : 1250),

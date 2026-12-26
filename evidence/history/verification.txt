@@ -12,76 +12,82 @@ Type check passed
 > crash-simulator@0.0.0 test
 > tsx --test scripts/physics.test.ts scripts/history.test.ts
 
-✔ US Airways 1549 · A320-214 → Airbus A320neo · New York · Hudson River (243.431ms)
-✔ British Airways 38 · 777-236ER → Boeing 777F · London · Heathrow (115.675291ms)
-✔ Asiana 214 · 777-28EER → Boeing 777F · San Francisco · SFO (106.365583ms)
-✔ Emirates 521 · 777-31H → Boeing 777F · Dubai · DXB (79.096333ms)
-✔ Air France 4590 · Concorde → Concorde · Paris · Charles de Gaulle (104.420083ms)
-✔ Aloha 243 · 737-297 → Boeing 737-800 · Maui · Kahului (103.080375ms)
-✔ United 811 · 747-122 → Boeing 747-400 · Honolulu · Honolulu International (93.348666ms)
-✔ Japan Air Lines 123 · 747SR-46 → Boeing 747-400 · Tokyo · Haneda (99.638ms)
-✔ El Al 1862 · 747-258F → Boeing 747-400 · Amsterdam · Schiphol (192.632459ms)
-✔ China Airlines 605 · 747-409 → Boeing 747-400 · Hong Kong · Kai Tak (128.943042ms)
-✔ Korean Air 801 · 747-3B5 → Boeing 747-400 · Guam · Agana (101.553083ms)
-✔ Singapore Airlines 006 · 747-412 → Boeing 747-400 · Taipei · Chiang Kai-shek (154.991ms)
-✔ UPS 6 · 747-44AF/SCD → Boeing 747-400 · Dubai · DXB (97.512416ms)
-✔ National 102 · 747-428BCF → Boeing 747-400 · Bagram · Afghanistan (113.689916ms)
-✔ Southwest 1380 · 737-7H4 → Boeing 737-800 · Philadelphia · PHL (146.165667ms)
-✔ Southwest 1248 · 737-7H4 → Boeing 737-800 · Chicago · Midway (134.958084ms)
-✔ Southwest 345 · 737-7H4 → Boeing 737-800 · New York · LaGuardia (92.525875ms)
-✔ Southwest 1455 · 737-3T5 → Boeing 737-800 · Burbank · California (100.664ms)
-✔ American 331 · 737-823 → Boeing 737-800 · Kingston · Norman Manley (94.832ms)
-✔ Air India Express 812 · 737-8HG → Boeing 737-800 · Mangaluru · Bajpe (113.046334ms)
-✔ Air India Express 1344 · 737-8HG → Boeing 737-800 · Kozhikode · Karipur (118.235417ms)
-✔ Turkish Airlines 1951 · 737-8F2 → Boeing 737-800 · Amsterdam · Schiphol (224.964833ms)
-✔ Pegasus 2193 · 737-86J → Boeing 737-800 · Istanbul · Sabiha Gökçen (123.218208ms)
-✔ Garuda Indonesia 421 · 737-3Q8 → Boeing 737-800 · Java · Bengawan Solo (179.753458ms)
-✔ Lion Air 904 · 737-8GP → Boeing 737-800 · Bali · Ngurah Rai (123.1505ms)
-✔ British Midland 92 · 737-4Y0 → Boeing 737-800 · Kegworth · East Midlands (121.37425ms)
-✔ China Southern 3456 · 737-31B → Boeing 737-800 · Shenzhen · Huangtian (129.971333ms)
-✔ TAM 3054 · A320-233 → Airbus A320neo · São Paulo · Congonhas (153.800833ms)
-✔ Air France 296Q · A320-111 → Airbus A320neo · Habsheim · Alsace (143.423916ms)
-✔ Indonesia AirAsia 8501 · A320-216 → Airbus A320neo · Java Sea · Karimata Strait (107.239417ms)
-✔ PIA 8303 · A320-214 → Airbus A320neo · Karachi · Jinnah (77.526875ms)
-✔ Lufthansa 2904 · A320-211 → Airbus A320neo · Warsaw · Chopin (124.523917ms)
-✔ 22 unique aircraft launch level with correct engine and gear counts, then climb (731.623708ms)
-✔ stall, flaps, yaw, roll, mouse steering, throttle and brakes (40.036833ms)
-✔ gear absorbs gentle touchdown and allows rotation (46.481334ms)
-✔ glance bends one wing and leaks fuel, stronger strike severs the joint and rolls aircraft (133.23225ms)
-✔ high energy dive fragments hull, ignites fuel and reproduces trajectories after reset (1501.21025ms)
-✔ city breaks into rubble, reset restores buildings (254.554458ms)
-✔ forest valley terrain and water impact without ignition (925.399167ms)
-✔ ramp launches gear and sandbox barriers break (174.36725ms)
-✔ touchdown loads distinguish safe landing, nose gear collapse and full breakup (558.3075ms)
-✔ speed, force and contact direction affect debris trajectories (163.4815ms)
-✔ five emergency inputs are deterministic and reset across engine layouts (1286.593041ms)
-✔ fleet breakup stays within the instance budget and settles (2843.522375ms)
-✔ fires burn through their target and leave the other systems intact (95.807416ms)
-✔ a severed wing keeps creased skin and sheds chips until a hard second impact (92.25675ms)
-✔ exposed structural joints tear on both sides and connected joints stay closed (2874.536458ms)
-✔ broadside pressure brakes a wing and can tear it apart while edge-on flight preserves it (206.795375ms)
-✔ a moderate fuselage strike leaves recognizable wreckage while a fast normal impact pulverizes it (100.425708ms)
-✔ a hard runway crash leaves a mix of fractured sections and scattered debris (3189.661041ms)
-✔ a nose-first dive leaves connected wing and tail assemblies through rollout and replay (4199.44225ms)
-✔ surviving skin loses area at the origins of its departing chips and resets (94.406917ms)
-✔ detached geometry and rotated shards contact the terrain at their visible surfaces (84.462709ms)
-✔ wreckage follows sloping terrain across aircraft and shards still sink in water (726.257167ms)
-✔ eleven new emergencies affect flight and replay across fleet layouts (1077.20525ms)
-✔ emergencies are unavailable after losing their required components or fuel (141.3575ms)
-✔ detached cockpit rejects every pilot command and retains passive flight until impact (2595.424333ms)
-✔ terrain lookahead warns before flat impact and suppresses post-impact alerts (238.289542ms)
-✔ level flight toward rising terrain warns while retreating and normal landings stay quiet (188.398125ms)
-✔ midair collision supports every fleet aircraft, including a matching player model (2870.158792ms)
-✔ recorded collision input reproduces approach, contact and wreckage after reset (323.223084ms)
-✔ landing gear doors, extension, reversal, jam and reset (270.121458ms)
-ℹ tests 62
+✔ US Airways 1549 · A320-214 → Airbus A320neo · New York · Hudson River (383.750917ms)
+✔ British Airways 38 · 777-236ER → Boeing 777F · London · Heathrow (165.121708ms)
+✔ Asiana 214 · 777-28EER → Boeing 777F · San Francisco · SFO (273.568542ms)
+✔ Emirates 521 · 777-31H → Boeing 777F · Dubai · DXB (182.885333ms)
+✔ Air France 4590 · Concorde → Concorde · Paris · Charles de Gaulle (174.428834ms)
+✔ Aloha 243 · 737-297 → Boeing 737-800 · Maui · Kahului (265.786334ms)
+✔ United 811 · 747-122 → Boeing 747-400 · Honolulu · Honolulu International (195.703084ms)
+✔ Japan Air Lines 123 · 747SR-46 → Boeing 747-400 · Tokyo · Haneda (138.715291ms)
+✔ El Al 1862 · 747-258F → Boeing 747-400 · Amsterdam · Schiphol (315.238833ms)
+✔ China Airlines 605 · 747-409 → Boeing 747-400 · Hong Kong · Kai Tak (170.575875ms)
+✔ Korean Air 801 · 747-3B5 → Boeing 747-400 · Guam · Agana (132.400125ms)
+✔ Singapore Airlines 006 · 747-412 → Boeing 747-400 · Taipei · Chiang Kai-shek (183.586209ms)
+✔ UPS 6 · 747-44AF/SCD → Boeing 747-400 · Dubai · DXB (224.269125ms)
+✔ National 102 · 747-428BCF → Boeing 747-400 · Bagram · Afghanistan (150.351958ms)
+✔ Southwest 1380 · 737-7H4 → Boeing 737-800 · Philadelphia · PHL (162.558833ms)
+✔ Southwest 1248 · 737-7H4 → Boeing 737-800 · Chicago · Midway (210.709416ms)
+✔ Southwest 345 · 737-7H4 → Boeing 737-800 · New York · LaGuardia (157.388334ms)
+✔ Southwest 1455 · 737-3T5 → Boeing 737-800 · Burbank · California (133.907542ms)
+✔ American 331 · 737-823 → Boeing 737-800 · Kingston · Norman Manley (101.838209ms)
+✔ Air India Express 812 · 737-8HG → Boeing 737-800 · Mangaluru · Bajpe (150.905667ms)
+✔ Air India Express 1344 · 737-8HG → Boeing 737-800 · Kozhikode · Karipur (144.8215ms)
+✔ Turkish Airlines 1951 · 737-8F2 → Boeing 737-800 · Amsterdam · Schiphol (169.164792ms)
+✔ Pegasus 2193 · 737-86J → Boeing 737-800 · Istanbul · Sabiha Gökçen (170.018042ms)
+✔ Garuda Indonesia 421 · 737-3Q8 → Boeing 737-800 · Java · Bengawan Solo (177.582458ms)
+✔ Lion Air 904 · 737-8GP → Boeing 737-800 · Bali · Ngurah Rai (98.560417ms)
+✔ British Midland 92 · 737-4Y0 → Boeing 737-800 · Kegworth · East Midlands (103.788458ms)
+✔ China Southern 3456 · 737-31B → Boeing 737-800 · Shenzhen · Huangtian (97.091958ms)
+✔ TAM 3054 · A320-233 → Airbus A320neo · São Paulo · Congonhas (163.10175ms)
+✔ Air France 296Q · A320-111 → Airbus A320neo · Habsheim · Alsace (137.275959ms)
+✔ Indonesia AirAsia 8501 · A320-216 → Airbus A320neo · Java Sea · Karimata Strait (101.196333ms)
+✔ PIA 8303 · A320-214 → Airbus A320neo · Karachi · Jinnah (97.519125ms)
+✔ Lufthansa 2904 · A320-211 → Airbus A320neo · Warsaw · Chopin (179.111041ms)
+✔ KLM 4805 · 747-206B → Boeing 747-400 · Tenerife · Los Rodeos (206.458833ms)
+✔ Ethiopian Airlines 302 · 737 MAX 8 → Boeing 737-800 · Addis Ababa · Bole (181.157292ms)
+✔ Lion Air 610 · 737 MAX 8 → Boeing 737-800 · Jakarta · Java Sea (166.744292ms)
+✔ TWA 800 · 747-131 → Boeing 747-400 · New York · Long Island (351.148459ms)
+✔ China Airlines 611 · 747-209B → Boeing 747-400 · Penghu · Taiwan Strait (255.772708ms)
+✔ Flash Airlines 604 · 737-3Q8 → Boeing 737-800 · Sharm el-Sheikh · Red Sea (144.158292ms)
+✔ 22 unique aircraft launch level with correct engine and gear counts, then climb (1274.872417ms)
+✔ stall, flaps, yaw, roll, mouse steering, throttle and brakes (73.524625ms)
+✔ gear absorbs gentle touchdown and allows rotation (107.341208ms)
+✔ glance bends one wing and leaks fuel, stronger strike severs the joint and rolls aircraft (218.579333ms)
+✔ high energy dive fragments hull, ignites fuel and reproduces trajectories after reset (1943.662583ms)
+✔ city breaks into rubble, reset restores buildings (183.139709ms)
+✔ forest valley terrain and water impact without ignition (764.389083ms)
+✔ ramp launches gear and sandbox barriers break (179.154834ms)
+✔ touchdown loads distinguish safe landing, nose gear collapse and full breakup (562.677292ms)
+✔ speed, force and contact direction affect debris trajectories (194.67025ms)
+✔ five emergency inputs are deterministic and reset across engine layouts (1818.780833ms)
+✔ fleet breakup stays within the instance budget and settles (4272.5635ms)
+✔ fires burn through their target and leave the other systems intact (175.86575ms)
+✔ a severed wing keeps creased skin and sheds chips until a hard second impact (201.495084ms)
+✔ exposed structural joints tear on both sides and connected joints stay closed (3436.052ms)
+✔ broadside pressure brakes a wing and can tear it apart while edge-on flight preserves it (204.627167ms)
+✔ a moderate fuselage strike leaves recognizable wreckage while a fast normal impact pulverizes it (77.681167ms)
+✔ a hard runway crash leaves a mix of fractured sections and scattered debris (3180.112084ms)
+✔ a nose-first dive leaves connected wing and tail assemblies through rollout and replay (4144.967125ms)
+✔ surviving skin loses area at the origins of its departing chips and resets (89.283292ms)
+✔ detached geometry and rotated shards contact the terrain at their visible surfaces (70.978667ms)
+✔ wreckage follows sloping terrain across aircraft and shards still sink in water (643.480042ms)
+✔ eleven new emergencies affect flight and replay across fleet layouts (984.8495ms)
+✔ emergencies are unavailable after losing their required components or fuel (135.239125ms)
+✔ detached cockpit rejects every pilot command and retains passive flight until impact (2516.231375ms)
+✔ terrain lookahead warns before flat impact and suppresses post-impact alerts (231.469333ms)
+✔ level flight toward rising terrain warns while retreating and normal landings stay quiet (189.232917ms)
+✔ midair collision supports every fleet aircraft, including a matching player model (2537.569625ms)
+✔ recorded collision input reproduces approach, contact and wreckage after reset (306.837459ms)
+✔ landing gear doors, extension, reversal, jam and reset (244.201208ms)
+ℹ tests 68
 ℹ suites 0
-ℹ pass 62
+ℹ pass 68
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 28349.996916
+ℹ duration_ms 31416.301958
 
 > crash-simulator@0.0.0 build
 > tsc -b && vite build
@@ -132,11 +138,11 @@ dist/assets/inter-latin-ext-500-normal-CV4jyFjo.woff2               36.02 kB
 dist/assets/inter-latin-ext-600-normal-D2bJ5OIk.woff2               36.26 kB
 dist/assets/inter-latin-ext-500-normal-BxGbmqWO.woff                48.49 kB
 dist/assets/inter-latin-ext-600-normal-CIVaiw4L.woff                48.66 kB
-dist/assets/index-BVBVwVm1.css                                      17.94 kB │ gzip:  4.76 kB
-dist/assets/index-C02ky7Bx.js                                      147.75 kB │ gzip: 56.22 kB
+dist/assets/index-3zVpZJXZ.css                                      18.15 kB │ gzip:  4.82 kB
+dist/assets/index-C8JGqV7o.js                                      154.14 kB │ gzip: 58.64 kB
 dist/assets/three-core-D6Okbgy6.js                                 199.71 kB │ gzip: 53.96 kB
 dist/assets/react-Bw-NiJ2T.js                                      217.57 kB │ gzip: 68.01 kB
 dist/assets/webgl-DX89McNN.js                                      359.34 kB │ gzip: 85.92 kB
 
-✓ built in 305ms
+✓ built in 265ms
 Diff check passed

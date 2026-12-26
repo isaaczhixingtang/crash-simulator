@@ -1,5 +1,5 @@
 import { mission } from "./history";
-import { configure } from "./recovery";
+import { activate, configure } from "./recovery";
 import { fractureGeometry } from "./fracture";
 import { airflow, buckle, tear } from "./wreckage";
 import { plume } from "./effects";
@@ -324,11 +324,14 @@ export class Sim {
     this.rubble.frustumCulled = false;
     this.reset();
   }
+  holdTime = 0;
+  emergencyActive = false;
   touchdown = 0;
   rand() {
     return (this.seed = (this.seed * 16807) % 2147483647) / 2147483647;
   }
   reset() {
+    this.holdTime = 0;
     this.touchdown = 0;
     this.clearEncounter();
     Object.assign(this, {
@@ -669,9 +672,24 @@ export class Sim {
     }
   }
   step(keys: string[], mx = 0, my = 0, event?: EmergencyAction) {
-    const c = mission(this.map),
-      hazard = c?.hazard;
+    const c = mission(this.map);
+    if (
+      c &&
+      !this.emergencyActive &&
+      (c.groundStart ? -this.pos.z >= 320 : this.time >= c.onset)
+    )
+      // On the runway this cue is the warning, before contact with the hazard.
+      if (c.groundStart) this.emergencyActive = true;
+      else activate(this, c);
+    const hazard = this.emergencyActive ? c?.hazard : undefined;
     if (c && !this.ground) {
+      if (
+        hazard === "trim" &&
+        c &&
+        this.time - c.onset < 13 &&
+        (this.time - c.onset) % 5 < 1.2
+      )
+        this.pitch -= 0.035 * dt;
       if (hazard === "shift") this.pitch += dt * 0.012;
       if (hazard === "pylons") this.roll -= 0.012 * dt;
     }
@@ -700,12 +718,17 @@ export class Sim {
       1,
     );
     this.brake = !!down("b");
+    if (c?.groundStart)
+      this.holdTime =
+        this.brake && this.throttle === 0 && this.vel.length() < 0.1
+          ? this.holdTime + dt
+          : 0;
     const live = (k: string) =>
       this.parts.filter((q) => q.kind === k && !q.loose);
     const wings = live("wing"),
       asym = wings.reduce((a, q) => a + q.side, 0);
     const rate =
-      (hazard === "hydraulics"
+      (hazard === "hydraulics" || hazard === "fatigue"
         ? 0.28
         : hazard === "smoke" || hazard === "shift"
           ? 0.62
@@ -736,7 +759,7 @@ export class Sim {
       this.pitch +
         dt *
           ((rate *
-            (c?.water ? 0.16 : 0.52) *
+            (c?.water ? 0.16 : c && !c.groundStart ? 0.24 : 0.52) *
             elevator *
             live("stabilizer").length) /
             2 -
@@ -775,9 +798,9 @@ export class Sim {
         this.emit(this.parts[3].mesh.position, "leak", 2, 4);
     }
     const thrust =
-      (hazard === "ice"
+      (hazard === "ice" || hazard === "tank"
         ? 0.24
-        : hazard === "spool" && this.time < 4
+        : hazard === "spool" && c && this.time < c.onset + 4
           ? 0.1
           : 1) *
       ((this.throttle * this.runningEngines) / p.n) *
@@ -789,15 +812,17 @@ export class Sim {
         ? this.ground
           ? !c
             ? 2.9
-            : hazard === "delay" && this.time - this.touchdown < 3
-              ? 0
-              : hazard === "snow"
-                ? 0.24
-                : hazard === "reverse"
-                  ? 0.31
-                  : c.weather
-                    ? 0.45
-                    : 0.85
+            : c.groundStart
+              ? 0.62
+              : hazard === "delay" && this.time - this.touchdown < 3
+                ? 0
+                : hazard === "snow"
+                  ? 0.24
+                  : hazard === "reverse"
+                    ? 0.31
+                    : c.weather
+                      ? 0.45
+                      : 0.85
           : 1
         : 0) +
       (this.parts[2].loose ? 0.6 : 0);
@@ -822,8 +847,8 @@ export class Sim {
         (turbulence ? 9 * Math.cos(this.time * 4.2) : 0));
     this.pos.addScaledVector(this.vel, dt);
     if (!this.ground) {
-      if (hazard === "storm" || hazard === "construction")
-        this.pos.x += dt * (3 + Math.sin(this.time * 2) * 3);
+      if (hazard === "storm")
+        this.pos.x += dt * (1 + Math.sin(this.time * 2) * 3);
       if (hazard === "tailwind" || hazard === "wet" || hazard === "snow")
         this.pos.z -= dt * 9;
     }

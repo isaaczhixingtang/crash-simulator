@@ -365,7 +365,10 @@ function App() {
                   {Math.max(
                     0,
                     Math.round(
-                      (s.pos.y - height(map, s.pos.x, s.pos.z)) * 3.28,
+                      (s.pos.y -
+                        height(map, s.pos.x, s.pos.z) -
+                        (flight?.groundStart ? 2.7 * p.r : 0)) *
+                        3.28,
                     ),
                   )}{" "}
                   ft

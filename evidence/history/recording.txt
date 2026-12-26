@@ -1,16 +1,9 @@
 start
 catalog
 reconstruction
+climb
 emergency
-US AIRWAYS 1549　/　MIDTOWN
-SAFE DITCHING
-
-New York · Hudson River
-
-Retry
-Change History
-Home
-Replay reconstruction
-Source ↗
-Flight history ↗
+before-takeoff
+reject
+Initial climb, trim onset, automatic ground takeover, roll and rejected takeoff passed
 success

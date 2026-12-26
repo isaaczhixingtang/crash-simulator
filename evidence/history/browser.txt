@@ -1,39 +1,47 @@
 Filters, catalog count and search passed
-1 US Airways 1549 film and takeover 401 ms to film
-2 British Airways 38 film and takeover 375 ms to film
-Failed approach, result and retry passed
-Heathrow browser rAF 28 fps at 1280x760
-Safe landing
-3 Asiana 214 film and takeover 291 ms to film
-4 Emirates 521 film and takeover 324 ms to film
-5 Air France 4590 film and takeover 322 ms to film
-6 Aloha 243 film and takeover 257 ms to film
-7 United 811 film and takeover 298 ms to film
-8 Japan Air Lines 123 film and takeover 325 ms to film
-9 El Al 1862 film and takeover 696 ms to film
-10 China Airlines 605 film and takeover 326 ms to film
-11 Korean Air 801 film and takeover 280 ms to film
-12 Singapore Airlines 006 film and takeover 317 ms to film
-13 UPS 6 film and takeover 200 ms to film
-14 National 102 film and takeover 250 ms to film
-15 Southwest 1380 film and takeover 260 ms to film
-16 Southwest 1248 film and takeover 347 ms to film
-17 Southwest 345 film and takeover 366 ms to film
-18 Southwest 1455 film and takeover 347 ms to film
-19 American 331 film and takeover 355 ms to film
-20 Air India Express 812 film and takeover 484 ms to film
-21 Air India Express 1344 film and takeover 278 ms to film
-22 Turkish Airlines 1951 film and takeover 236 ms to film
-23 Pegasus 2193 film and takeover 231 ms to film
-24 Garuda Indonesia 421 film and takeover 347 ms to film
-25 Lion Air 904 film and takeover 292 ms to film
-26 British Midland 92 film and takeover 218 ms to film
-27 China Southern 3456 film and takeover 174 ms to film
-28 TAM 3054 film and takeover 383 ms to film
-29 Air France 296Q film and takeover 286 ms to film
-30 Indonesia AirAsia 8501 film and takeover 308 ms to film
-31 PIA 8303 film and takeover 295 ms to film
-32 Lufthansa 2904 film and takeover 235 ms to film
-Median click to film including two frames 308 ms
+1 KLM 4805 film and takeover 281 ms to film
+Clearance hold, retry and runway conflict failure passed
+2 Japan Air Lines 123 film and takeover 278 ms to film
+JAL climb 24 fps at 1280x760
+Airborne failure passed
+3 TWA 800 film and takeover 330 ms to film
+4 China Airlines 611 film and takeover 202 ms to film
+5 Lion Air 610 film and takeover 273 ms to film
+6 Ethiopian Airlines 302 film and takeover 303 ms to film
+7 Flash Airlines 604 film and takeover 278 ms to film
+8 Korean Air 801 film and takeover 400 ms to film
+9 TAM 3054 film and takeover 699 ms to film
+10 Indonesia AirAsia 8501 film and takeover 377 ms to film
+11 Air India Express 812 film and takeover 321 ms to film
+12 PIA 8303 film and takeover 449 ms to film
+13 Air France 4590 film and takeover 528 ms to film
+14 Singapore Airlines 006 film and takeover 427 ms to film
+15 US Airways 1549 film and takeover 608 ms to film
+16 British Airways 38 film and takeover 299 ms to film
+17 Asiana 214 film and takeover 388 ms to film
+18 Emirates 521 film and takeover 304 ms to film
+19 Aloha 243 film and takeover 588 ms to film
+20 United 811 film and takeover 322 ms to film
+21 El Al 1862 film and takeover 375 ms to film
+22 China Airlines 605 film and takeover 477 ms to film
+23 UPS 6 film and takeover 471 ms to film
+24 National 102 film and takeover 438 ms to film
+25 Southwest 1380 film and takeover 463 ms to film
+26 Southwest 1248 film and takeover 407 ms to film
+27 Southwest 345 film and takeover 390 ms to film
+28 Southwest 1455 film and takeover 484 ms to film
+29 American 331 film and takeover 264 ms to film
+30 Air India Express 1344 film and takeover 248 ms to film
+31 Turkish Airlines 1951 film and takeover 311 ms to film
+32 Pegasus 2193 film and takeover 365 ms to film
+33 Garuda Indonesia 421 film and takeover 277 ms to film
+34 Lion Air 904 film and takeover 124 ms to film
+35 British Midland 92 film and takeover 221 ms to film
+36 China Southern 3456 film and takeover 264 ms to film
+37 Air France 296Q film and takeover 255 ms to film
+38 Lufthansa 2904 film and takeover 265 ms to film
+Median click to film including two frames 330 ms
 Home, free flight, engine failure and hangar passed
 No page or console errors
+
+Final runway HUD check in Chrome — KLM 4805, Singapore Airlines 006 and Air France 4590 each started at 0 kt and 0 ft. Concorde rejected takeoff before debris passed.

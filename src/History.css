@@ -271,3 +271,16 @@ main:has(.mission) .flight-alerts {
     padding: 0 7px;
   }
 }
+.archiveList .label {
+  font-size: 11px;
+  letter-spacing: 1px;
+}
+.archiveList .label svg:last-child {
+  flex-shrink: 0;
+}
+.weather.incursion::after {
+  display: none;
+}
+.weather.incursion {
+  background: linear-gradient(#d8e2ea80, #e6eded35);
+}

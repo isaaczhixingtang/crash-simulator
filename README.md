@@ -1,6 +1,6 @@
 # Impact Flight Simulator
 
-A desktop WebGL 2 game built with React, TypeScript, Vite and Three.js. Choose from 22 aircraft and five environments. Every flight starts airborne.
+A desktop WebGL 2 game built with React, TypeScript, Vite and Three.js. Choose from 22 aircraft and five environments. Free flight starts airborne. Change History also includes runway starts.
 
 ## Play locally
 
@@ -29,13 +29,15 @@ The Controls panel pauses flight. Sound starts muted. Replay uses the original i
 
 ## Change History
 
-Choose **Change History** in the hangar. Search the 32 flights by year, location, flight or aircraft. The left aircraft type is the original variant and the right type is the playable model. Watch the 18-second captioned reconstruction or skip to take control. The source links open in another tab.
+Choose **Change History** in the hangar. Search the 38 flights by year, location, flight or aircraft. The left aircraft type is the original variant and the right type is the playable model. Watch the 18-second captioned reconstruction or skip to take control. The source links open in another tab.
 
+- **Initial climb** begins just after liftoff with gear up. Follow the countdown and pitch guidance. Later events are brought forward into the departure area, so the entire recovery fits in one local flight. Press G with enough time to extend the gear if landing on a runway.
+- **Before takeoff** starts stationary. For KLM 4805 and Singapore Airlines 006, hold B for two seconds to stay clear. To attempt a rejected takeoff, hold W to accelerate, then release W and hold S and B together when the warning appears. Stop short of the traffic, construction or debris.
 - For a runway recovery, keep the wings level, descend at no more than 5 m/s and land on the marked strip. Reduce thrust with S and hold B until your speed falls below 8 m/s.
 - For water, keep the gear up and line up between the orange markers. Tap ↓ near 25 ft to raise the nose. Keep the wings level and descend at no more than 4.8 m/s. Space slows the simulation for fine adjustments.
-- R restarts the approach. Esc returns to the catalog. Results offer retry, replay reconstruction, catalog and home. Free-flight emergency selection and input replay stay in free flight.
+- R restarts the departure. Esc returns to the catalog. Results offer retry, replay reconstruction, catalog and home. Free-flight emergency selection and input replay stay in free flight.
 
-The films are short interpretations of the historical accounts. Takeover is a fictional recovery scenario with a local approach, simplified weather and, in some cases, less severe damage. Airport layouts, terrain, buildings and operator paint are procedural approximations. See the [scenario register and sources](evidence/history/scenarios.md) and [gameplay recording](evidence/history/flow.mp4).
+The films are short interpretations of the historical accounts. Takeover is a fictional recovery scenario with a compressed route, simplified weather and, in some cases, less severe damage. Airport layouts, terrain, buildings and operator paint are procedural approximations. See the [scenario register and sources](evidence/history/scenarios.md) and [gameplay recording](evidence/history/flow.mp4).
 
 ## Implementation and limits
 

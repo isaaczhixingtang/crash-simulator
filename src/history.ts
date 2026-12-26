@@ -1,6 +1,10 @@
 // Runway lengths in metres, rounded. Coordinates are local to the chosen
 // recovery surface, not a claim about the original flight's ground track.
 type Hazard =
+  | "incursion"
+  | "trim"
+  | "tank"
+  | "fatigue"
   | "glide"
   | "ice"
   | "slow"
@@ -540,20 +544,114 @@ const rows: Entry[] = [
     "Landing-system logic delayed spoiler and reverse thrust availability after touchdown.",
     "The aircraft overran the runway and hit an embankment. Two people died.",
   ],
+  [
+    "1977-03-27",
+    "KLM 4805",
+    "747-206B",
+    2,
+    "Tenerife · Los Rodeos",
+    "30",
+    "incursion",
+    "valley",
+    3400,
+    "64bde7 124789 ffffff",
+    "Fog closed in at Los Rodeos as two diverted 747s used the same runway.",
+    "KLM began its takeoff without clearance. Pan Am 1736 was still taxiing ahead.",
+    "The aircraft collided on the runway. Across both flights, 583 people died.",
+  ],
+  [
+    "2019-03-10",
+    "Ethiopian Airlines 302",
+    "737 MAX 8",
+    0,
+    "Addis Ababa · Bole",
+    "07R",
+    "trim",
+    "valley",
+    3800,
+    "ffffff 107336 ffc535",
+    "After departure from Addis Ababa, a faulty angle-of-attack reading triggered a stall warning.",
+    "MCAS repeatedly commanded nose-down stabilizer trim as the crew struggled to climb.",
+    "The aircraft struck terrain near Bishoftu. All 157 aboard died.",
+  ],
+  [
+    "2018-10-29",
+    "Lion Air 610",
+    "737 MAX 8",
+    0,
+    "Jakarta · Java Sea",
+    "Java Sea",
+    "trim",
+    "sea",
+    3800,
+    "ffffff d31d30 999da3",
+    "The crew faced conflicting indications after leaving Jakarta for Pangkal Pinang.",
+    "A faulty sensor led MCAS to command nose-down trim repeatedly. The crew countered it many times.",
+    "The jet descended into the Java Sea. All 189 aboard died.",
+  ],
+  [
+    "1996-07-17",
+    "TWA 800",
+    "747-131",
+    2,
+    "New York · Long Island",
+    "Atlantic Ocean",
+    "tank",
+    "sea",
+    4000,
+    "ffffff c01c2c 242c55",
+    "The Paris-bound 747 climbed east from New York over the Atlantic.",
+    "Flammable vapour ignited in the centre wing fuel tank. The explosion fractured the fuselage.",
+    "The aircraft broke apart off Long Island. All 230 people aboard died.",
+  ],
+  [
+    "2002-05-25",
+    "China Airlines 611",
+    "747-209B",
+    2,
+    "Penghu · Taiwan Strait",
+    "Taiwan Strait",
+    "fatigue",
+    "sea",
+    3900,
+    "ffffff 213f79 ec8ca8",
+    "The 747 climbed over the Taiwan Strait on its way from Taipei to Hong Kong.",
+    "Fatigue cracks had grown beneath a repair from an earlier tail strike. The aft fuselage failed.",
+    "The aircraft broke up in flight near Penghu. All 225 people aboard died.",
+  ],
+  [
+    "2004-01-03",
+    "Flash Airlines 604",
+    "737-3Q8",
+    0,
+    "Sharm el-Sheikh · Red Sea",
+    "Red Sea",
+    "upset",
+    "sea",
+    3000,
+    "ffffff 10336a e8b34c",
+    "The 737 took off from Sharm el-Sheikh before dawn and climbed over the Red Sea.",
+    "During a turn the aircraft rolled sharply right and entered a steep descent.",
+    "The jet hit the sea shortly after departure. All 148 aboard died.",
+  ],
 ];
 export const challenges: Record<Hazard, string> = {
+  incursion: "Traffic on runway · reject takeoff",
+  trim: "Nose-down trim pulses · counter with ↓",
+  tank: "Tank fire · reduced thrust",
+  fatigue: "Aft fuselage damage · reduced pitch control",
   glide: "No thrust · preserve speed",
   ice: "Fuel restriction · limited thrust",
   slow: "Low airspeed · add power",
   idle: "Idle thrust · advance W",
-  fire: "Left engines out · wing fire",
+  fire: "Tyre hazard · reject takeoff",
   breach: "Cabin rupture · increased drag",
   cargo: "Cargo door loss · right engines out",
   hydraulics: "Hydraulic loss · reduced controls",
   pylons: "Right engines lost · wing damage",
   storm: "Rain · gusting crosswind",
   low: "Low approach · shallow descent",
-  construction: "Closed parallel · return to 05L",
+  construction: "Construction ahead · reject takeoff",
   smoke: "Cargo fire · restricted visibility",
   shift: "Load shift · nose rising",
   fan: "Left engine out · cabin damage",
@@ -603,6 +701,12 @@ const sources = [
   "https://kemenhub.go.id/post/read/knkt-sampaikan-hasil-investigasi-kecelakaan-air-asia-qz8501",
   "https://aviation.gov.pk/SiteImage/Misc/files/reports%202024%2C2022/2020/%28PUBLIC%20VERSION%29%20FINAL%20INVESTIGATION%20REPORT%20PIA%208303%20AP-BLD%281%29.pdf",
   "https://www.baaa-acro.com/sites/default/files/2020-10/D-AIPN.pdf",
+  "https://www.faa.gov/lessons_learned/transport_airplane/accidents/PH-BUF",
+  "https://www.ntsb.gov/investigations/Pages/DCA19RA017-DCA19RA101.aspx",
+  "https://www.ntsb.gov/investigations/Pages/DCA19RA017-DCA19RA101.aspx",
+  "https://www.ntsb.gov/investigations/AccidentReports/Reports/AAR0003.pdf",
+  "https://www.ttsb.gov.tw/media/3407/ci611_general.pdf",
+  "https://bea.aero/fileadmin/documents/docspa/2004/su-f040103pa/pdf/su-f040103pa_04.pdf",
 ];
 const articles = [
   "US_Airways_Flight_1549",
@@ -637,6 +741,12 @@ const articles = [
   "Indonesia_AirAsia_Flight_8501",
   "Pakistan_International_Airlines_Flight_8303",
   "Lufthansa_Flight_2904",
+  "Tenerife_airport_disaster",
+  "Ethiopian_Airlines_Flight_302",
+  "Lion_Air_Flight_610",
+  "TWA_Flight_800",
+  "China_Airlines_Flight_611",
+  "Flash_Airlines_Flight_604",
 ];
 export const cases = rows.map(
   (
@@ -657,12 +767,33 @@ export const cases = rows.map(
   ) => ({
     id,
     map: 10 + id,
+    groundStart: ["incursion", "construction", "fire"].includes(hazard),
+    dangerAt:
+      hazard === "construction" ? 1300 : hazard === "fire" ? 1650 : 1450,
+    departureZ: [
+      "glide",
+      "cargo",
+      "rain",
+      "shutdown",
+      "pylons",
+      "fan",
+    ].includes(hazard)
+      ? 2050
+      : 2350,
+    onset:
+      hazard === "shift"
+        ? 2
+        : id === 0
+          ? 6
+          : ["trim", "upset", "pylons"].includes(hazard)
+            ? 6
+            : 10,
     date,
     flight,
     variant,
     plane,
     place,
-    runway,
+    runway: hazard === "construction" ? "05R" : runway,
     hazard,
     landscape,
     length,
@@ -670,6 +801,7 @@ export const cases = rows.map(
     captions,
     water: ["hudson", "sea"].includes(landscape) || hazard === "rain",
     weather: [
+      "incursion",
       "rain",
       "storm",
       "low",

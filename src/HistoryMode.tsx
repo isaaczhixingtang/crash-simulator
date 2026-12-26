@@ -14,15 +14,27 @@ import { duration, shotLength } from "./reconstruction";
 import { fleet } from "./fleet";
 import type { engine } from "./game";
 import "./History.css";
+const featured = [32, 7, 35, 36, 34, 33, 37, 10, 27, 29, 19, 30, 4, 11];
+// Keep stable map IDs while surfacing the newly requested cases first.
+const archive = [
+  ...featured.map((id) => cases[id]),
+  ...cases.filter((c) => !featured.includes(c.id)),
+];
 export function HistoryMode({ g }: { g: ReturnType<typeof engine> }) {
   const [query, search] = useState("");
   const [group, filter] = useState("All flights");
   const s = g.sim,
     c = mission(s.map);
-  const list = cases.filter(
+  const list = archive.filter(
     (f) =>
       (group === "All flights" ||
-        (group === "Ditching" ? f.water : !f.water)) &&
+        (group === "Before takeoff"
+          ? f.groundStart
+          : group === "Initial climb"
+            ? !f.groundStart
+            : group === "Ditching"
+              ? f.water
+              : !f.water && !f.groundStart)) &&
       [f.flight, f.variant, f.date, f.place, f.challenge, fleet[f.plane].name]
         .join(" ")
         .toLowerCase()
@@ -61,21 +73,23 @@ export function HistoryMode({ g }: { g: ReturnType<typeof engine> }) {
               onChange={(e) => search(e.target.value)}
             />
           </label>
-          {["All flights", "Runway", "Ditching"].map((t) => (
-            <button
-              key={t}
-              aria-pressed={t === group}
-              onClick={() => filter(t)}
-            >
-              {t}
-            </button>
-          ))}
+          {["All flights", "Initial climb", "Before takeoff", "Ditching"].map(
+            (t) => (
+              <button
+                key={t}
+                aria-pressed={t === group}
+                onClick={() => filter(t)}
+              >
+                {t}
+              </button>
+            ),
+          )}
           <span>{list.length} flights</span>
         </div>
         <p>
-          Watch the reconstruction, then take control on a recoverable final
-          approach. Maps and liveries are approximate. Some failures are reduced
-          to allow recovery.
+          Take control just after liftoff or on the runway before departure.
+          Routes and timelines are compressed. Maps, liveries and damage are
+          approximations.
         </p>
         <div className="archiveList">
           {list.map((f) => (
@@ -88,7 +102,8 @@ export function HistoryMode({ g }: { g: ReturnType<typeof engine> }) {
             >
               <div className="label">
                 {f.water ? <Waves /> : <Plane />}
-                {f.date}
+                {f.date}　·　
+                {f.groundStart ? "Before takeoff" : "Initial climb"}
                 <ArrowRight />
               </div>
               <strong>{f.flight}</strong>
@@ -112,6 +127,29 @@ export function HistoryMode({ g }: { g: ReturnType<typeof engine> }) {
     </button>
   );
   const target = c.water ? c.runway : "Runway " + c.runway;
+  const clearance = s.pos.y - s.p.r * (c.water ? 1.55 : 2.7);
+  const advice = c.groundStart
+    ? s.emergencyActive
+      ? "Reject takeoff · hold S + B"
+      : c.hazard === "fire"
+        ? "Hold W to begin takeoff roll"
+        : "Hold B to stay clear · W to roll"
+    : !s.emergencyActive
+      ? "Initial climb · keep wings level"
+      : s.ground
+        ? "Hold S + B to stop"
+        : c.water && clearance < 7
+          ? s.pitch < -0.03
+            ? "Tap ↓ now to flare"
+            : "Keep wings level"
+          : !c.water && !s.gear && s.pos.z < 850
+            ? "Press G · lower landing gear"
+            : s.pos.z < 0
+              ? "Ease down · keep wings level"
+              : "Aim for " +
+                (-Math.atan2(clearance, s.pos.z + 320) * 57.3).toFixed(1) +
+                "° pitch · " +
+                (c.water ? "gear up" : "G for gear");
   const safe = g.result.startsWith("Safe");
   const links = (
     <div className="refs">
@@ -187,22 +225,29 @@ export function HistoryMode({ g }: { g: ReturnType<typeof engine> }) {
             {c.flight}　/　{c.place}
           </b>
           <strong>
-            {target}　·　
-            {c.water
-              ? s.pitch >= -0.03
-                ? "Hold wings level"
-                : s.pos.y < 9
-                  ? "Tap ↓ now to flare"
-                  : "Gear up · tap ↓ at 25 ft"
-              : "Touch down and hold B"}
+            {target}　·　{advice}
           </strong>
-          {c.challenge}　·　{Math.round(-s.vel.y * 10) / 10} m/s descent
+          {s.emergencyActive
+            ? c.challenge
+            : c.groundStart
+              ? "Before takeoff"
+              : "After takeoff · emergency in " +
+                Math.ceil(c.onset - s.time) +
+                " s"}
           <div>
-            {s.pos.z > 0
-              ? Math.round(s.pos.z) + " m to target"
-              : Math.round(c.length + s.pos.z) + " m remaining"}
-            　·　{Math.round(Math.abs(s.pos.x))} m{" "}
-            {s.pos.x >= 0 ? "right" : "left"} of center
+            {c.groundStart ? (
+              Math.round(c.dangerAt + s.pos.z - s.p.l / 2) + " m to hazard"
+            ) : (
+              <>
+                {s.pos.z > 0
+                  ? Math.round(s.pos.z) + " m to target"
+                  : Math.round(c.length + s.pos.z) + " m remaining"}
+                　·　{Math.abs(s.vel.y).toFixed(1)} m/s{" "}
+                {s.vel.y > 0 ? "climb" : "descent"}　·　
+                {Math.round(Math.abs(s.pos.x))} m{" "}
+                {s.pos.x >= 0 ? "right" : "left"} of center
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -211,7 +256,7 @@ export function HistoryMode({ g }: { g: ReturnType<typeof engine> }) {
           className={
             "weather " +
             c.hazard +
-            ([10, 11, 15, 26].includes(c.id) ? " night" : "")
+            ([10, 11, 15, 26, 37].includes(c.id) ? " night" : "")
           }
         />
       )}

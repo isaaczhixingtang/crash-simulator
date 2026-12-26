@@ -39,21 +39,33 @@ try {
   await click("Change History");
   await shot("catalog");
   await wait(950);
-  await select("US Airways");
-  await wait(2550);
+  await select("Ethiopian Airlines");
+  await wait(2600);
   await shot("reconstruction");
-  await page.waitForSelector(".mission", { timeout: 60000 });
-  await wait(700);
+  await click("Skip to flight");
+  await wait(750);
+  await shot("climb");
+  await page.getByText(/Nose-down trim pulses/).waitFor();
+  await wait(950);
   await shot("emergency");
-  await page.getByText(/Tap ↓ now/).waitFor({ timeout: 45000 });
-  await page.keyboard.down("ArrowDown");
-  await wait(120);
-  await page.keyboard.up("ArrowDown");
-  await page.waitForSelector(".outcome", { timeout: 60000 });
-  console.log(await page.locator(".outcome").innerText());
-  assert.match(
-    await page.locator(".outcome h1").textContent(),
-    /Safe ditching/,
+  await click("Change History");
+  await select("KLM");
+  await page.locator(".mission").waitFor({ timeout: 65000 });
+  await wait(700);
+  await shot("before-takeoff");
+  await page.keyboard.down("w");
+  await page.getByText(/Reject takeoff · hold/).waitFor();
+  await page.keyboard.up("w");
+  await page.keyboard.down("s");
+  await page.keyboard.down("b");
+  await wait(500);
+  await shot("reject");
+  await page.locator(".outcome").waitFor({ timeout: 45000 });
+  await page.keyboard.up("s");
+  await page.keyboard.up("b");
+  assert.equal(await page.locator(".outcome h1").textContent(), "Safe stop");
+  console.log(
+    "Initial climb, trim onset, automatic ground takeover, roll and rejected takeoff passed",
   );
   await shot("success");
   await wait(1300);
@@ -71,7 +83,7 @@ try {
     "-i",
     await video.path(),
     "-vf",
-    "setpts=0.72*PTS",
+    "setpts=0.55*PTS",
     "-c:v",
     "libx264",
     "-pix_fmt",
