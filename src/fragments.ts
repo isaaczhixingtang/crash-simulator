@@ -1,6 +1,7 @@
 import * as T from "three";
 import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js";
 import { height } from "./world";
+import { groundCorrection } from "./ground-contact";
 
 const limit = 1800;
 export class Fragments {
@@ -114,18 +115,35 @@ export class Fragments {
       rotation.y += spin.y * dt;
       rotation.z += spin.z * dt;
       const floor = height(map, pos.x, pos.z);
-      if (pos.y > floor + size.y / 2) continue;
+      const reach = size.length();
+      if (pos.y > floor + reach * 2 + 5) continue;
+      const orientation = new T.Quaternion().setFromEuler(rotation);
+      const correction = groundCorrection(
+        map,
+        this.mesh.geometry,
+        pos,
+        orientation,
+        size,
+      );
+      if (correction <= 0) continue;
       if (map === 3 && floor === 0) {
         vel.multiplyScalar(0.93);
         if (pos.y < -size.x * 2) piece.asleep = true;
         continue;
       }
-      pos.y = floor + size.y / 2;
+      pos.y += correction;
       vel.y = Math.abs(vel.y) * 0.32;
       vel.multiplyScalar(0.85);
       spin.multiplyScalar(0.8);
       if (vel.lengthSq() < 0.25) {
         rotation.x = rotation.z = 0;
+        pos.y += groundCorrection(
+          map,
+          this.mesh.geometry,
+          pos,
+          orientation.setFromEuler(rotation),
+          size,
+        );
         piece.asleep = true;
       }
     }

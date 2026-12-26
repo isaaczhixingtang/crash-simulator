@@ -1,0 +1,32 @@
+
+> crash-simulator@0.0.0 test
+> tsx --test scripts/physics.test.ts
+
+✔ 22 unique aircraft launch level with correct engine and gear counts, then climb (830.662416ms)
+✔ stall, flaps, yaw, roll, mouse steering, throttle and brakes (33.486791ms)
+✔ gear absorbs gentle touchdown and allows rotation (38.138333ms)
+✔ glance bends one wing and leaks fuel, stronger strike severs the joint and rolls aircraft (51.643625ms)
+✔ high energy dive fragments hull, ignites fuel and reproduces trajectories after reset (258.298958ms)
+✔ city breaks into rubble, reset restores buildings (301.567ms)
+✔ forest valley terrain and water impact without ignition (814.297291ms)
+✔ ramp launches gear and sandbox barriers break (144.657167ms)
+✔ touchdown loads distinguish safe landing, nose gear collapse and full breakup (223.407ms)
+✔ speed, force and contact direction affect debris trajectories (96.799083ms)
+✔ five emergency inputs are deterministic and reset across engine layouts (671.381084ms)
+✔ fleet breakup stays within the instance budget and settles (2107.504375ms)
+✔ fires burn through their target and leave the other systems intact (138.709417ms)
+✔ a severed wing keeps creased skin and sheds chips until a hard second impact (158.900958ms)
+✔ broadside pressure brakes a wing and can tear it apart while edge-on flight preserves it (214.214291ms)
+✔ a moderate fuselage strike leaves recognizable wreckage while a fast normal impact pulverizes it (118.683958ms)
+✔ a hard runway crash leaves a mix of fractured sections and scattered debris (1368.179875ms)
+✔ a nose-first dive leaves connected wing and tail assemblies through rollout and replay (2092.375208ms)
+✔ detached geometry and rotated shards contact the terrain at their visible surfaces (320.536625ms)
+✔ wreckage follows sloping terrain across aircraft and shards still sink in water (2645.187333ms)
+ℹ tests 20
+ℹ suites 0
+ℹ pass 20
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13104.441208

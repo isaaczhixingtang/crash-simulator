@@ -1,0 +1,70 @@
+
+> crash-simulator@0.0.0 test
+> tsx --test scripts/physics.test.ts
+
+✔ 22 unique aircraft launch level with correct engine and gear counts, then climb (1126.917875ms)
+✔ stall, flaps, yaw, roll, mouse steering, throttle and brakes (56.88075ms)
+✔ gear absorbs gentle touchdown and allows rotation (62.901041ms)
+✔ glance bends one wing and leaks fuel, stronger strike severs the joint and rolls aircraft (66.857417ms)
+✔ high energy dive fragments hull, ignites fuel and reproduces trajectories after reset (147.093917ms)
+✔ city breaks into rubble, reset restores buildings (345.731208ms)
+✔ forest valley terrain and water impact without ignition (555.748583ms)
+✔ ramp launches gear and sandbox barriers break (81.295333ms)
+✔ touchdown loads distinguish safe landing, nose gear collapse and full breakup (62.509084ms)
+✔ speed, force and contact direction affect debris trajectories (98.172417ms)
+✔ five emergency inputs are deterministic and reset across engine layouts (444.890667ms)
+✔ fleet breakup stays within the instance budget and settles (2407.163083ms)
+✔ fires burn through their target and leave the other systems intact (180.096833ms)
+✔ a severed wing keeps creased skin and sheds chips until a hard second impact (193.273541ms)
+✔ broadside pressure brakes a wing and can tear it apart while edge-on flight preserves it (181.517458ms)
+✔ a moderate fuselage strike leaves recognizable wreckage while a fast normal impact pulverizes it (109.813375ms)
+✔ a hard runway crash leaves a mix of fractured sections and scattered debris (156.923459ms)
+✔ a nose-first dive leaves connected wing and tail assemblies through rollout and replay (274.891583ms)
+✖ detached geometry and rotated shards contact the terrain at their visible surfaces (127.152ms)
+✖ wreckage follows sloping terrain across aircraft and shards still sink in water (613.015917ms)
+ℹ tests 20
+ℹ suites 0
+ℹ pass 18
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7831.833209
+
+✖ failing tests:
+
+test at scripts/physics.test.ts:346:1
+✖ detached geometry and rotated shards contact the terrain at their visible surfaces (127.152ms)
+  AssertionError [ERR_ASSERTION]: wing surface gap: 0.5943024284895633
+      at TestContext.<anonymous> (/Users/isaac/crash-simulator/.worktrees/bro-ground-crash-wreckage/scripts/physics.test.ts:366:3)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at scripts/physics.test.ts:376:1
+✖ wreckage follows sloping terrain across aircraft and shards still sink in water (613.015917ms)
+  AssertionError [ERR_ASSERTION]: Boeing 737-800: terrain gap -2.5318243585389553
+      at TestContext.<anonymous> (/Users/isaac/crash-simulator/.worktrees/bro-ground-crash-wreckage/scripts/physics.test.ts:395:5)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:788:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
