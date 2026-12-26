@@ -1,0 +1,5 @@
+Real-time flight, structural failure, restart, cargo explosion, replay and return to menu passed. No browser errors.
+960x600 menu screenshots byte-identical
+960x600 flight screenshots byte-identical
+960x600 debris screenshots byte-identical
+960x600 explosion screenshots byte-identical

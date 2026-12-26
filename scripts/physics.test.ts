@@ -5,6 +5,7 @@ import { Sim, emergencies, type EmergencyAction } from "../src/sim";
 import { terrainWarning } from "../src/terrain-warning";
 import { fleet } from "../src/fleet";
 import { world, height } from "../src/world";
+import { groundCorrection } from "../src/ground-contact";
 const airport = world(0);
 const fresh = () => new Sim(fleet[0], 0, airport);
 function advance(s: Sim, n: number, keys: string[] = []) {
@@ -1005,4 +1006,59 @@ test("an intact roof retains occupants even under an outward impulse", () => {
   } finally {
     s.dispose();
   }
+});
+
+test("flat ground correction matches transformed vertices at every sampling stride", () => {
+  const geometry = new T.BoxGeometry(2, 1, 5, 4, 3, 2).translate(-2, 1, 3);
+  const vertices = geometry.attributes.position;
+  const position = new T.Vector3(14, 3, -23);
+  const rotation = new T.Quaternion().setFromEuler(new T.Euler(0.4, -1, 2));
+  const scale = new T.Vector3(2, 0.5, 3);
+  for (const stride of [1, 16, 32]) {
+    let expected = -Infinity;
+    for (let i = 0; i < vertices.count; i += stride) {
+      const point = new T.Vector3()
+        .fromBufferAttribute(vertices, i)
+        .multiply(scale)
+        .applyQuaternion(rotation)
+        .add(position);
+      expected = Math.max(expected, -point.y);
+    }
+    for (const map of [0, 1, 4]) {
+      assert.equal(
+        groundCorrection(map, geometry, position, rotation, scale, stride),
+        expected,
+      );
+    }
+  }
+});
+
+test("effect uploads follow active particles and stop on reset", () => {
+  const s = fresh();
+  const buffers = [
+    s.fx.instanceMatrix,
+    s.rubble.instanceMatrix,
+    s.fragments.mesh.instanceMatrix,
+  ];
+  const versions = () => buffers.map((b) => b.version);
+  const empty = versions();
+  s.drawFx();
+  assert.deepEqual(versions(), empty);
+  s.emit(s.pos, "spark", 3);
+  s.emit(s.pos, "rubble", 2);
+  s.drawFx();
+  assert.deepEqual([s.fx.count, s.rubble.count], [3, 2]);
+  assert.deepEqual(
+    buffers.map((b) => b.updateRanges[0]?.count),
+    [48, 32, undefined],
+  );
+  advance(s, 36);
+  s.drawFx();
+  assert.equal(s.fx.count, 0);
+  assert.equal(s.rubble.count, 2);
+  const previous = versions();
+  s.reset();
+  s.drawFx();
+  assert.deepEqual(versions(), previous);
+  assert.equal(s.rubble.count, 0);
 });

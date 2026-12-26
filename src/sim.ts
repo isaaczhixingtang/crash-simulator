@@ -586,32 +586,39 @@ export class Sim {
     if (this.particles.length > 650)
       this.particles.splice(0, this.particles.length - 650);
   }
+  private effectTransform = new T.Object3D();
+  private effectColor = new T.Color();
   drawFx() {
     this.cabin?.draw();
     this.encounter?.aircraft.drawFx();
     this.fragments.draw();
-    const obj = new T.Object3D(),
-      color = new T.Color();
+    const obj = this.effectTransform,
+      color = this.effectColor;
     this.fx.count = this.rubble.count = 0;
+    if (!this.particles.length) return;
     this.particles.forEach(({ age, life, type, pos, size }, j) => {
       const t = age / life;
-      obj.position.copy(pos);
-      obj.rotation.set(j + t * 3, j * 7, t * 6);
-      obj.scale.setScalar(
+      const radius =
         size *
-          (this.parts[0].loose && (type === "fire" || type === "smoke")
-            ? 0.48
+        (this.parts[0].loose && (type === "fire" || type === "smoke")
+          ? 0.48
+          : 1) *
+        (type === "smoke"
+          ? 1 + 1.9 * t
+          : type === "fire"
+            ? 1 + Math.sin(t * 3)
             : 1) *
-          (type === "smoke"
-            ? 1 + 1.9 * t
-            : type === "fire"
-              ? 1 + Math.sin(t * 3)
-              : 1) *
-          Math.min(1, (1 - t) * 4),
-      );
-      if (type === "rubble") obj.scale.set(4 * size, 2 * size, 3 * size);
+        Math.min(1, (1 - t) * 4);
       const mesh = type === "rubble" ? this.rubble : this.fx;
-      obj.updateMatrix();
+      if (mesh === this.rubble) {
+        obj.position.copy(pos);
+        obj.rotation.set(j + t * 3, j * 7, t * 6);
+        obj.scale.set(4 * size, 2 * size, 3 * size);
+        obj.updateMatrix();
+      } else {
+        // Plume billboards only read translation and uniform size.
+        obj.matrix.makeScale(radius, radius, radius).setPosition(pos);
+      }
       mesh.setMatrixAt(mesh.count, obj.matrix);
       color.set(
         type === "spark"
@@ -638,9 +645,13 @@ export class Sim {
       );
       mesh.setColorAt(mesh.count++, color);
     });
-    for (const m of [this.fx, this.rubble, this.fragments.mesh]) {
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    for (const m of [this.fx, this.rubble]) {
+      if (!m.count) continue;
+      for (const attribute of [m.instanceMatrix, m.instanceColor!]) {
+        attribute.clearUpdateRanges();
+        attribute.addUpdateRange(0, m.count * attribute.itemSize);
+        attribute.needsUpdate = true;
+      }
     }
   }
   shatter(q: Part, power: number, normal: T.Vector3, velocity: T.Vector3) {
@@ -1343,12 +1354,14 @@ export class Sim {
       this.pos.copy(this.parts[0].mesh.position);
       this.vel.copy(this.parts[0].vel);
     }
+    let survivors = 0;
     for (const a of this.particles) {
       a.age += dt;
       a.pos.addScaledVector(a.v, dt);
       if (a.type === "water" || a.type === "rubble" || a.type === "spark")
         a.v.y -= dt * 24;
+      if (a.age < a.life) this.particles[survivors++] = a;
     }
-    this.particles = this.particles.filter((a) => a.age < a.life);
+    this.particles.length = survivors;
   }
 }

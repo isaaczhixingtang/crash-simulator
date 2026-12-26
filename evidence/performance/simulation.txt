@@ -1,0 +1,7 @@
+Warm-up { ms: 5637.430084, draw: 114.46541799999932, peak: 417 } { ms: 1051.3903340000006, draw: 51.38661999999022, peak: 417 } identical final state
+Measured { ms: 6982.12225, draw: 133.07591800001683, peak: 417 } { ms: 949.0869169999996, draw: 52.33612300000823, peak: 417 } identical final state
+Measured { ms: 9082.643750000001, draw: 162.2485450000131, peak: 417 } { ms: 1758.7295830000003, draw: 114.17791400001443, peak: 417 } identical final state
+Measured { ms: 8962.519374999996, draw: 156.5911780000788, peak: 417 } { ms: 2012.6147500000006, draw: 85.42970699998477, peak: 417 } identical final state
+(node:35278) [THREE_CJS_DEPRECATED] DeprecationWarning: `require("three")` is deprecated and will be removed.
+Replace `const THREE = require("three")` with `import * as THREE from "three"`.
+(Use `node --trace-deprecation ...` to show where the warning was created)
