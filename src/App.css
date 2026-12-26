@@ -297,7 +297,7 @@ kbd {
   background: #09131ee0;
 }
 .name,
-.status,
+.flight-alerts,
 .hud,
 .tips,
 .aim {
@@ -317,9 +317,41 @@ kbd {
 .name {
   top: 90px;
 }
-.status {
+.flight-alerts {
   top: 137px;
-  background: #ea571a;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+.status,
+.terrain-alert {
+  border-radius: 8px;
+  padding: 10px 15px;
+  text-align: center;
+}
+.status {
+  background: #9c3714;
+}
+.terrain-alert {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  white-space: normal;
+  color: #fff3cf;
+  background: #532c0d;
+  border: 1px solid #ffaa60;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.terrain-alert.terrain {
+  color: #fff;
+  background: #8e1b23;
+  border-color: #ff777d;
+}
+.terrain-alert svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
 }
 .status:empty {
   display: none;
@@ -457,26 +489,25 @@ button:disabled {
   cursor: default;
 }
 .scenarios {
-  width: min(480px, 94vw);
+  width: min(910px, 94vw);
 }
 .scenarios p {
   color: #abbcd0;
   font-size: 13px;
   margin: 8px 0 22px;
 }
-.scenarios > button {
+.scenario-list > button {
   width: 100%;
   height: auto;
   text-align: left;
   justify-content: flex-start;
-  padding: 14px;
-  gap: 15px;
-  margin-top: 8px;
+  padding: 10px 12px;
+  gap: 12px;
 }
-.scenarios > button svg:first-child {
+.scenario-list > button svg:first-child {
   color: var(--orange);
 }
-.scenarios > button svg {
+.scenario-list > button svg {
   flex: none;
 }
 .scenarios span {
@@ -489,7 +520,7 @@ button:disabled {
   margin-top: 4px;
   font-weight: 400;
 }
-.scenarios > button:hover:enabled {
+.scenario-list > button:hover:enabled {
   border-color: var(--orange);
   background: #ea571a12;
 }
@@ -513,4 +544,18 @@ button:disabled {
   max-width: 94vw;
   white-space: normal;
   text-align: center;
+}
+
+.scenario-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 600px) {
+  .scenarios {
+    padding: 16px;
+  }
+  .scenario-list {
+    grid-template-columns: 1fr;
+  }
 }

@@ -2,6 +2,7 @@ import * as T from "three";
 import { fleet } from "./fleet";
 import { height, sky, world } from "./world";
 import { Sim, dt, clamp, type Emergency } from "./sim";
+import { terrainWarning, warningAudio } from "./terrain-warning";
 export function dispose(root: T.Object3D) {
   root.traverse((m) => {
     if (m instanceof T.Mesh) {
@@ -46,6 +47,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     index = 0,
     previewKey = "";
   let ctx: AudioContext | undefined, gain: GainNode | undefined;
+  let calloutAudio: ReturnType<typeof warningAudio> | undefined;
   const game = {
     get sim() {
       return sim;
@@ -56,8 +58,10 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     paused: false,
     mouse: false,
     sound: false,
+    warning: undefined as ReturnType<typeof terrainWarning>,
     pause(value: boolean) {
       game.paused = value;
+      if (value) calloutAudio?.stop();
     },
     emergency(event: Emergency) {
       if (game.playing && !game.replay && sim.target(event)) pending = event;
@@ -65,6 +69,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     audio() {
       if (!ctx) {
         ctx = new AudioContext();
+        calloutAudio = warningAudio(ctx);
         gain = ctx.createGain();
         gain.connect(ctx.destination);
         const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate),
@@ -81,6 +86,11 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
         source.start();
       }
       game.sound = !game.sound;
+      if (game.sound) void ctx.resume();
+      else {
+        calloutAudio?.stop();
+        if (gain) gain.gain.value = 0;
+      }
       update();
     },
     select(id: number, map: number) {
@@ -102,6 +112,8 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     start(play = true, replay = false) {
       if (replay && !history.length) return;
       if (!replay) history = [];
+      calloutAudio?.stop();
+      game.warning = undefined;
       sim.reset();
       pending = undefined;
       index = 0;
@@ -118,7 +130,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
         mouse: false,
       });
       if (replay)
-        while (index < history.length - 540) applyInput(history[index++]);
+        while (index < history.length - 540) sim.step(...history[index++]);
       update();
     },
     key(k: string) {
@@ -132,6 +144,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       if (
         !game.replay &&
         !game.paused &&
+        !sim.controlsLost &&
         [
           "w",
           "s",
@@ -153,7 +166,8 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       cancelAnimationFrame(frame);
       dispose(scene);
       renderer.dispose();
-      ctx?.close();
+      calloutAudio?.stop();
+      void ctx?.close();
       window.removeEventListener("keydown", keyDown);
       window.removeEventListener("keyup", keyUp);
       window.removeEventListener("blur", blur);
@@ -198,11 +212,6 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
   canvas.onwheel = (e) => {
     zoom = clamp(zoom + e.deltaY * 0.001, 0.49, 2.6);
   };
-  function applyInput(input: Input) {
-    if (input[0].includes("g")) sim.gear = !sim.gear;
-    if (input[0].includes("f")) sim.flaps = !sim.flaps;
-    sim.step(...input);
-  }
   function tick(now: number) {
     const play = game.playing,
       p = sim.p,
@@ -225,7 +234,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
         : [[...keys], game.mouse ? mx : 0, game.mouse ? my : 0, pending];
       pending = undefined;
       if (!input) {
-        game.paused = true;
+        game.pause(true);
         update();
         break;
       }
@@ -233,8 +242,20 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
         history.push(input);
       keys.delete("g");
       keys.delete("f");
-      applyInput(input);
+      sim.step(...input);
     }
+    game.warning = play && !game.paused ? terrainWarning(sim) : undefined;
+    if (
+      game.sound &&
+      play &&
+      !game.paused &&
+      !sim.ground &&
+      !sim.impact &&
+      !sim.water &&
+      !sim.parts[0].loose
+    )
+      calloutAudio?.play(game.warning);
+    else calloutAudio?.stop();
     if (gain)
       gain.gain.value =
         game.sound && play && !game.paused

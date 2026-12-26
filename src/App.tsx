@@ -26,15 +26,42 @@ import {
 import { fleet } from "./fleet";
 import { maps, height } from "./world";
 import { engine } from "./game";
-import { emergencies } from "./sim";
+import { emergencies, type Emergency } from "./sim";
+import { callouts } from "./terrain-warning";
 import "./App.css";
-const scenarios = [
-  [Plane, "Lose one wing and bank toward the break"],
-  [Fan, "Cut thrust from one engine"],
-  [Flame, "Ignite an engine and damage its mount"],
-  [Flame, "Start a structural fire in the forward fuselage"],
-  [Bomb, "Blast open the aft fuselage and sever the tail"],
-] as const;
+const scenarios = {
+  "Wing break": [Plane, "Lose one wing and bank toward the break"],
+  "Engine failure": [Fan, "Cut thrust from one engine"],
+  "Engine fire": [Flame, "Ignite an engine and damage its mount"],
+  "Cabin fire": [Flame, "Start a structural fire in the forward fuselage"],
+  "Cargo explosion": [Bomb, "Blast open the aft fuselage and sever the tail"],
+  "Cockpit separation": [Plane, "Detach the nose and lose all pilot controls"],
+  "Tail separation": [Plane, "Lose the tail, elevator and rudder authority"],
+  "Hard-over aileron": [TriangleAlert, "Force a sustained roll to the right"],
+  "Rudder jam": [TriangleAlert, "Lock the rudder off-center and yaw left"],
+  "Elevator jam": [TriangleAlert, "Lock the elevator in a nose-up deflection"],
+  "Flap asymmetry": [
+    TriangleAlert,
+    "Jam the right flap down and the left flap up",
+  ],
+  "Landing gear jam": [
+    TriangleAlert,
+    "Freeze the gear in its current position",
+  ],
+  "Fuel leak": [
+    Flame,
+    "Drain fuel rapidly until the engines stop producing thrust",
+  ],
+  "Total engine failure": [Fan, "Shut down all remaining engines"],
+  "Severe turbulence": [
+    TriangleAlert,
+    "Add repeated jolts in pitch, roll and vertical speed",
+  ],
+  Windshear: [
+    TriangleAlert,
+    "Fly through five seconds of airspeed loss and downdraft",
+  ],
+} as const satisfies Record<Emergency, readonly [typeof Plane, string]>;
 const controls = [
   ["W / S", "Throttle up / down"],
   ["↑ / ↓", "Pitch down / up"],
@@ -99,7 +126,8 @@ function App() {
             <button
               className="emergency"
               title="Emergencies"
-              disabled={g.replay || s?.parts[0].loose}
+              aria-label="Emergencies"
+              disabled={g.replay || s?.controlsLost || s?.parts[0].loose}
               onClick={() => dialog("Emergencies")}
             >
               <TriangleAlert /> Emergencies
@@ -130,7 +158,11 @@ function App() {
           <Keyboard />
           Controls
         </button>
-        <button aria-label="Sound" onClick={() => g?.audio()}>
+        <button
+          aria-label="Sound"
+          aria-pressed={g?.sound ?? false}
+          onClick={() => g?.audio()}
+        >
           {g?.sound ? <Volume2 /> : <VolumeX />}
         </button>
         <button
@@ -214,28 +246,38 @@ function App() {
             <div className="name">
               {p.name}　/　{maps[map]}
             </div>
-            <div className="status">
-              {g.replay ? (g.paused ? "REPLAY COMPLETE " : "REPLAY　") : ""}
-              {s.events.size > 0 &&
-                !s.impact &&
-                !s.stall &&
-                [...s.events].join(" · ") +
-                  (s.failed.size
-                    ? " · " + s.runningEngines + "/" + p.n + " engines online"
-                    : "")}
-              {s.water
-                ? "WATER IMPACT"
-                : s.impact
-                  ? "STRUCTURAL FAILURE"
-                  : s.stall
-                    ? "STALL"
-                    : s.events.size
-                      ? ""
-                      : s.ground
-                        ? "GROUND"
-                        : g.mouse
-                          ? "MOUSE STEERING"
-                          : ""}
+            <div className="flight-alerts">
+              <div className="status">
+                {g.replay ? (g.paused ? "REPLAY COMPLETE " : "REPLAY　") : ""}
+                {s.controlsLost && "CONTROLS LOST"}
+                {s.controlsLost && (s.impact || s.events.size > 0) && " · "}
+                {s.events.size > 0 &&
+                  !s.impact &&
+                  (!s.stall || s.controlsLost) &&
+                  [...s.events].join(" · ") +
+                    (s.failed.size
+                      ? " · " + s.runningEngines + "/" + p.n + " engines online"
+                      : "")}
+                {s.water
+                  ? "WATER IMPACT"
+                  : s.impact
+                    ? "STRUCTURAL FAILURE"
+                    : s.stall && !s.controlsLost
+                      ? "STALL"
+                      : s.events.size || s.controlsLost
+                        ? ""
+                        : s.ground
+                          ? "GROUND"
+                          : g.mouse
+                            ? "MOUSE STEERING"
+                            : ""}
+              </div>
+              {g.warning && (
+                <div className={`terrain-alert ${g.warning}`}>
+                  <TriangleAlert aria-hidden="true" />
+                  {callouts[g.warning]}
+                </div>
+              )}
             </div>
             <div className="aim">＋</div>
             <div className="hud">
@@ -286,16 +328,26 @@ function App() {
               <div className="toggles">
                 {["Gear", "Flaps", "Brake"].map((t, i) => (
                   <span
-                    className={[s.gear, s.flaps, s.brake][i] ? "active" : ""}
+                    className={
+                      [
+                        s.gear,
+                        s.flaps || s.events.has("Flap asymmetry"),
+                        s.brake,
+                      ][i]
+                        ? "active"
+                        : ""
+                    }
                     key={t}
                   >
-                    {t}
+                    {i === 1 && s.events.has("Flap asymmetry")
+                      ? "Flaps split"
+                      : t}
                   </span>
                 ))}
               </div>
             </div>
             <div className="tips">
-              {s.impact
+              {s.impact || s.controlsLost
                 ? "P　Replay　　Space　Slow motion　　R　Restart　　Esc　Hangar"
                 : "W S　Throttle　　 ↑ ↓　Pitch　　 ← →　Roll　　 Q E　Yaw　　 G　Gear　　 F　Flaps　　 B　Brakes"}
             </div>
@@ -305,11 +357,14 @@ function App() {
       {modal && (
         <aside onClick={() => dialog("")}>
           <article
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="dialog-title"
             className={modal === "Emergencies" ? "scenarios" : ""}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="row">
-              <h2>{modal}</h2>
+              <h2 id="dialog-title">{modal}</h2>
               <div className="spacer" />
               <button aria-label="Close" onClick={() => dialog("")}>
                 <X />
@@ -318,26 +373,28 @@ function App() {
             {modal === "Emergencies" && s && g ? (
               <>
                 <p>Flight paused · Select an emergency to resume</p>
-                {emergencies.map((event, i) => {
-                  const [Icon, description] = scenarios[i];
-                  return (
-                    <button
-                      key={event}
-                      disabled={!s.target(event)}
-                      onClick={() => {
-                        g.emergency(event);
-                        dialog("");
-                      }}
-                    >
-                      <Icon />
-                      <span>
-                        {event}
-                        <small>{description}</small>
-                      </span>
-                      {s.events.has(event) ? <Check /> : <ChevronRight />}
-                    </button>
-                  );
-                })}
+                <div className="scenario-list">
+                  {emergencies.map((event) => {
+                    const [Icon, description] = scenarios[event];
+                    return (
+                      <button
+                        key={event}
+                        disabled={!s.target(event)}
+                        onClick={() => {
+                          g.emergency(event);
+                          dialog("");
+                        }}
+                      >
+                        <Icon />
+                        <span>
+                          {event}
+                          <small>{description}</small>
+                        </span>
+                        {s.events.has(event) ? <Check /> : <ChevronRight />}
+                      </button>
+                    );
+                  })}
+                </div>
               </>
             ) : modal === "Controls" ? (
               <div className="keys">

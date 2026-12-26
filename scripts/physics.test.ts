@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import * as T from "three";
 import assert from "node:assert/strict";
-import { Sim } from "../src/sim";
+import { Sim, emergencies } from "../src/sim";
+import { terrainWarning } from "../src/terrain-warning";
 import { fleet } from "../src/fleet";
 import { world, height } from "../src/world";
 const airport = world(0);
@@ -469,4 +470,180 @@ test("wreckage follows sloping terrain across aircraft and shards still sink in 
   s.fragments.pieces.push(piece);
   s.fragments.step(3, 1 / 90);
   assert(piece.pos.y < -0.5 && !piece.asleep);
+});
+
+test("eleven new emergencies affect flight and replay across fleet layouts", () => {
+  assert.equal(emergencies.length, 16);
+  for (const id of [0, 8, 13, 15, 17, 19]) {
+    const s = new Sim(fleet[id], 0, airport);
+    for (const event of emergencies.slice(5)) {
+      function fly() {
+        s.step([], 0, 0, event);
+        assert(s.events.has(event) && !s.target(event), event);
+        advance(s, 45);
+        switch (event) {
+          case "Cockpit separation":
+            assert(s.controlsLost && !s.parts[0].loose);
+            assert.equal(
+              s.runningEngines,
+              s.parts.filter((q) => q.kind === "engine" && q.parent !== 1)
+                .length,
+            );
+            break;
+          case "Tail separation":
+            assert(
+              s.parts
+                .filter((q) => ["tail", "fin", "stabilizer"].includes(q.kind))
+                .every((q) => q.loose),
+            );
+            assert(
+              !s.target("Rudder jam") &&
+                !s.target("Elevator jam") &&
+                !s.controlsLost,
+            );
+            break;
+          case "Hard-over aileron":
+            assert(s.roll < -0.15);
+            break;
+          case "Rudder jam":
+            assert(s.yaw > 0.05);
+            break;
+          case "Elevator jam":
+            assert(s.pitch > 0.025);
+            break;
+          case "Flap asymmetry":
+            assert(s.roll > 0.1);
+            break;
+          case "Landing gear jam":
+            s.step(["g"]);
+            assert(!s.gear);
+            break;
+          case "Fuel leak":
+            assert(s.fuel < 0.97 && s.particles.some((q) => q.type === "leak"));
+            break;
+          case "Total engine failure":
+            assert.equal(s.runningEngines, 0);
+            assert(!s.target("Engine failure"));
+            break;
+          case "Severe turbulence":
+            assert(s.pos.y > 90.25);
+            break;
+          case "Windshear":
+            assert(s.pos.y < 89.9);
+            break;
+        }
+        return [
+          s.pos.toArray(),
+          s.vel.toArray(),
+          s.pitch,
+          s.roll,
+          s.yaw,
+          s.fuel,
+          s.seed,
+        ];
+      }
+      assert(s.target(event), `${s.p.name}: ${event}`);
+      const result = fly();
+      s.reset();
+      assert(!s.controlsLost && !s.events.size && s.fuel === 1);
+      assert.deepEqual(fly(), result, `${s.p.name}: ${event}`);
+      s.reset();
+    }
+  }
+});
+
+test("emergencies are unavailable after losing their required components or fuel", () => {
+  const s = fresh();
+  s.step(["g"]);
+  s.step(["g"], 0, 0, "Landing gear jam");
+  assert(s.gear, "the jam freezes gear before same-tick commands");
+  s.reset();
+  s.trigger("Wing break");
+  assert(!s.target("Flap asymmetry"));
+  s.detach(s.target("Hard-over aileron")!, 42);
+  assert(!s.target("Hard-over aileron"));
+  s.reset();
+  s.ground = true;
+  assert(!s.target("Severe turbulence") && !s.target("Windshear"));
+  s.fuel = 0;
+  assert(!s.target("Fuel leak") && !s.target("Total engine failure"));
+});
+
+test("detached cockpit rejects every pilot command and retains passive flight until impact", () => {
+  const s = fresh();
+  for (const source of ["menu", "damage"] as const) {
+    function fly(commands: boolean) {
+      s.reset();
+      s.step(["g", "b"]);
+      if (source === "damage") {
+        s.hit(s.parts[1], 30);
+        assert(s.controlsLost && !s.brake && !s.parts[0].loose);
+      }
+      const keys = commands
+        ? ["w", "b", "arrowdown", "arrowright", "q", "g", "f"]
+        : [];
+      const trace = [];
+      for (let i = 0; i < 630; i++) {
+        s.step(
+          keys,
+          commands ? 0.9 : 0,
+          commands ? -0.9 : 0,
+          i === 0 && source === "menu" ? "Cockpit separation" : undefined,
+        );
+        assert(s.controlsLost && !s.brake && s.gear && !s.flaps);
+        assert.equal(s.throttle, 0.66);
+        trace.push([
+          s.pos.toArray(),
+          s.vel.toArray(),
+          s.pitch,
+          s.roll,
+          s.yaw,
+          s.parts[0].loose,
+        ]);
+      }
+      assert(s.pos.z < -100 && s.impact);
+      if (source === "menu")
+        assert(s.parts[0].loose || s.ground || s.pos.y < 15);
+      return trace;
+    }
+    assert.deepEqual(fly(true), fly(false));
+  }
+  s.reset();
+  s.step(["w", "b", "g", "f", "arrowdown", "arrowleft", "q"], 0, 0);
+  assert(!s.controlsLost && s.brake && s.gear && s.flaps && s.throttle > 0.66);
+  assert(s.pitch > 0 && s.roll > 0 && s.yaw > 0);
+});
+
+test("terrain lookahead warns before flat impact and suppresses post-impact alerts", () => {
+  const s = fresh();
+  s.trigger("Cockpit separation");
+  let sink = 0;
+  let terrain = 0;
+  while (!s.impact && s.time < 10) {
+    s.step([]);
+    const warning = terrainWarning(s);
+    if (warning === "sink" && !sink) sink = s.time;
+    if (warning === "terrain" && !terrain) terrain = s.time;
+  }
+  assert(sink > 0 && terrain > sink);
+  assert(s.impact - terrain > 2.8 && s.impact - terrain < 4);
+  assert.equal(terrainWarning(s), undefined);
+});
+
+test("level flight toward rising terrain warns while retreating and normal landings stay quiet", () => {
+  const mountains = new Sim(fleet[0], 2);
+  mountains.gear = true;
+  mountains.pos.set(0, 70, 0);
+  mountains.vel.set(115, 0, 0);
+  assert.equal(terrainWarning(mountains), "terrain");
+  mountains.vel.set(0, 0, -115);
+  assert.equal(terrainWarning(mountains), undefined);
+  const s = fresh();
+  s.step(["g", "arrowup"]);
+  advance(s, 7, ["arrowup"]);
+  for (let i = 0; i < 2000 && !s.ground; i++) {
+    s.step([]);
+    assert.equal(terrainWarning(s), undefined);
+  }
+  assert(s.ground && !s.impact);
 });
