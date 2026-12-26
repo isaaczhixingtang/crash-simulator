@@ -1,3 +1,4 @@
+import { Trailer } from "./Trailer";
 import { HistoryMode } from "./HistoryMode";
 import { History } from "lucide-react";
 import { mission } from "./history";
@@ -150,6 +151,7 @@ function App() {
         </div>
         <span className="tag">FLIGHT SIMULATOR</span>
         <div className="spacer" />
+        {!play && !g?.catalog && <Trailer />}
         {!play && (
           <button className="primary" onClick={() => g?.browse()}>
             <History /> Change History

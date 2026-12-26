@@ -1,0 +1,19 @@
+PASS No trailer request or autoplay on entry
+Chrome duration, dimensions and decoded audio bytes [ 72, 1280, 544, 61625 ]
+PASS Player stopped, media released, selection preserved [ 'Airbus A320neo', 'City' ]
+PASS Natural ending after seek, Replay from beginning
+PASS Player stopped, media released, selection preserved [ 'Airbus A320neo', 'City' ]
+Header width 320 last control ends at 308.484375
+Header width 375 last control ends at 361.5
+Header width 430 last control ends at 414.53125
+Header width 460 last control ends at 443.453125
+Header width 650 last control ends at 626.609375
+Header width 675 last control ends at 650.703125
+Header width 750 last control ends at 723
+Header width 830 last control ends at 800.125
+Header width 980 last control ends at 944.734375
+Header width 1100 last control ends at 1060.40625
+Header width 1280 last control ends at 1233.921875
+PASS Uninterrupted playback to completion 1728 frames
+PASS Flight launched and returned to hangar, no browser errors
+PASS Chrome emulated 390x844 touch viewport, tap Watch Trailer and Exit trailer
