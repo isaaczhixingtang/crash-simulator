@@ -472,10 +472,11 @@ function App() {
                 <div className="scenario-list">
                   {emergencies.map((event) => {
                     const [Icon, description] = scenarios[event];
+                    const available = !!s.target(event);
                     return (
                       <button
                         key={event}
-                        disabled={!s.target(event)}
+                        disabled={!available}
                         onClick={() => {
                           if (event === "Midair Collision") {
                             setIncomingFilter("All");
@@ -491,7 +492,11 @@ function App() {
                           {event}
                           <small>{description}</small>
                         </span>
-                        {s.events.has(event) ? <Check /> : <ChevronRight />}
+                        {!available && s.events.has(event) ? (
+                          <Check />
+                        ) : (
+                          <ChevronRight />
+                        )}
                       </button>
                     );
                   })}

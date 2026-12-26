@@ -47,6 +47,14 @@ type Encounter = {
   contactTime?: number;
   contacts?: AirContact;
 };
+// Each encounter owns another aircraft, cabin, and effects pool.
+const maxEncounters = 4;
+const repeatableEmergencies = new Set<Emergency>([
+  "Engine fire",
+  "Engine failure",
+  "Wing break",
+  "Midair Collision",
+]);
 const up = new V(0, 1, 0);
 export const dt = 1 / 90;
 type Part = ReturnType<typeof model>[number];
@@ -88,11 +96,16 @@ export class Sim {
   events = new Set<Emergency>();
   failed = new Set<Part>();
   windshearStarted = 0;
-  encounter?: Encounter;
+  private encounters: Encounter[] = [];
+  private punctured = new Set<Part>();
+  get encounter() {
+    return this.encounters.at(-1);
+  }
   impactSpin = new V();
   drift = 0;
   cabin?: Cabin;
   private addCabin() {
+    if (this.cabin) return;
     this.cabin = new Cabin(this.p, this.parts);
     this.root.add(this.cabin.root);
   }
@@ -105,7 +118,11 @@ export class Sim {
     ).length;
   }
   target(event: Emergency) {
-    if (this.controlsLost || this.parts[0].loose || this.events.has(event))
+    if (
+      this.controlsLost ||
+      this.parts[0].loose ||
+      (this.events.has(event) && !repeatableEmergencies.has(event))
+    )
       return;
     const attached = (part: Part) => (part.loose ? undefined : part);
     switch (event) {
@@ -113,6 +130,7 @@ export class Sim {
         return this.parts.find((q) => q.kind === "wing" && !q.loose);
       case "Engine failure":
       case "Engine fire":
+        if (event === "Engine fire" && this.fuel <= 0) return;
         return (
           this.parts.find(
             (q) =>
@@ -163,8 +181,12 @@ export class Sim {
           : undefined;
       case "Severe turbulence":
       case "Windshear":
-      case "Midair Collision":
         return this.ground ? undefined : this.parts[0];
+      case "Midair Collision":
+        return !this.ground &&
+          (!this.encounter || this.encounter.contactTime !== undefined)
+          ? this.parts[0]
+          : undefined;
     }
   }
   trigger(action: EmergencyAction) {
@@ -197,7 +219,7 @@ export class Sim {
       for (let i = 1; i < vertices.count; i++)
         if (vertices.getZ(i) < vertices.getZ(tip)) tip = i;
       const nose = new V().fromBufferAttribute(vertices, tip).add(front.home);
-      this.encounter = {
+      this.encounters.push({
         aircraft,
         direction,
         strike,
@@ -207,7 +229,9 @@ export class Sim {
         penetration: 0,
         started: this.time,
         range: 48 + Math.max(this.p.l, this.p.w, plane.l, plane.w) * 1.7,
-      };
+      });
+      if (this.encounters.length > maxEncounters)
+        this.removeEncounter(this.encounters[0]);
       this.root.add(aircraft.root);
     }
     this.events.add(event);
@@ -249,9 +273,7 @@ export class Sim {
         break;
     }
   }
-  private stepEncounter() {
-    const e = this.encounter;
-    if (!e) return;
+  private stepEncounter(e: Encounter) {
     const { aircraft, strike, direction, contactTime } = e;
     const { part, pos, axis, normal } = strike;
     if (e.embedded && !part.mesh.visible) {
@@ -267,7 +289,11 @@ export class Sim {
       contactTime === undefined &&
       (this.parts[0].loose || this.ground || part.loose)
     ) {
-      this.clearEncounter();
+      this.removeEncounter(e);
+      if (!this.encounter) {
+        this.cabin?.dispose();
+        this.cabin = undefined;
+      }
       return;
     }
     const rotation = part.mesh.quaternion.clone().multiply(e.attitude);
@@ -316,6 +342,7 @@ export class Sim {
       this.fractureDirty = true;
     }
     const holes = tear(part, 0, () => this.rand(), 0, { pos, normal, radius });
+    this.punctured.add(part);
     this.impact = this.time;
     const dynamic = aircraft.p.l >= 35 || aircraft.p.w >= 35;
     if (!dynamic)
@@ -450,17 +477,18 @@ export class Sim {
     };
     release(q, 0.85);
   }
-  private clearEncounter() {
+  private removeEncounter(e: Encounter) {
+    this.encounters.splice(this.encounters.indexOf(e), 1);
+    this.root.remove(e.aircraft.root);
+    e.aircraft.dispose();
+  }
+  private clearEncounters() {
+    while (this.encounter) this.removeEncounter(this.encounter);
     this.cabin?.dispose();
     this.cabin = undefined;
-    if (!this.encounter) return;
-    const { aircraft } = this.encounter;
-    this.root.remove(aircraft.root);
-    aircraft.dispose();
-    this.encounter = undefined;
   }
   dispose() {
-    this.clearEncounter();
+    this.clearEncounters();
     for (const part of this.parts) {
       if (part.skin !== part.mesh.geometry) part.skin.dispose();
       if (part.intact !== part.skin && part.intact !== part.mesh.geometry)
@@ -581,7 +609,8 @@ export class Sim {
     this.touchdown = 0;
     this.belly = false;
     this.wear = this.sink = this.cuts = 0;
-    this.clearEncounter();
+    this.clearEncounters();
+    this.punctured.clear();
     Object.assign(this, {
       pitch: 0,
       roll: 0,
@@ -686,7 +715,7 @@ export class Sim {
   private effectColor = new T.Color();
   drawFx() {
     this.cabin?.draw();
-    this.encounter?.aircraft.drawFx();
+    for (const { aircraft } of this.encounters) aircraft.drawFx();
     this.fragments.draw();
     const obj = this.effectTransform,
       color = this.effectColor;
@@ -841,8 +870,7 @@ export class Sim {
         this.poseMember(leader, q);
       } else {
         // Buckling rebuilds from the original mesh, which would seal a puncture.
-        if (this.encounter?.strike.part !== q || !this.encounter.contactTime)
-          buckle(q, damage);
+        if (!this.punctured.has(q)) buckle(q, damage);
         const origins = tear(q, damage, () => this.rand());
         this.fragments.scatter(
           q.mesh,
@@ -1463,7 +1491,7 @@ export class Sim {
       }
     }
     this.updateFractures();
-    this.stepEncounter();
+    for (const encounter of this.encounters) this.stepEncounter(encounter);
     this.cabin?.step(dt, this.vel, this.map);
     this.fragments.step(this.map, dt);
     if (this.parts[0].loose) {

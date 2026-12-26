@@ -189,7 +189,7 @@ test("five emergency inputs are deterministic and reset across engine layouts", 
         ];
       }
       const result = fly();
-      assert(s.events.has(event) && !s.target(event));
+      assert(s.events.has(event));
       switch (event) {
         case "Wing break":
           assert(s.roll > 0 && s.fragments.pieces.length > 0);
@@ -733,6 +733,77 @@ test("midair collision supports every fleet aircraft, including a matching playe
       assert.equal(encounter.aircraft.root.parent, null);
       assert(!s.events.size && !s.impact && !s.fragments.pieces.length);
     }
+  } finally {
+    s.dispose();
+  }
+});
+
+test("repeatable emergencies use a fresh engine or wing target", () => {
+  const s = fresh();
+  try {
+    for (const event of ["Engine fire", "Engine failure"] as const) {
+      const first = s.target(event)!;
+      s.step([], 0, 0, event);
+      const second = s.target(event)!;
+      assert(second && first !== second);
+      s.step([], 0, 0, event);
+      assert.equal(s.runningEngines, 0);
+      assert(!s.target(event));
+      if (event === "Engine fire")
+        assert(first.heat === 2 && second.heat === 2);
+      s.reset();
+    }
+    const first = s.target("Wing break")!;
+    s.step([], 0, 0, "Wing break");
+    const second = s.target("Wing break")!;
+    assert(second && first !== second);
+    s.step([], 0, 0, "Wing break");
+    assert(first.loose && second.loose);
+    assert(!s.target("Wing break"));
+  } finally {
+    s.dispose();
+  }
+});
+
+test("a second collision preserves the first aircraft, cabin and damage, and replays after reset", () => {
+  const s = fresh();
+  function fly() {
+    const event = {
+      event: "Midair Collision",
+      aircraftId: 17,
+      seed: 6,
+    } as const;
+    s.step([], 0, 0, event);
+    const first = s.encounter!;
+    assert(!s.target(event.event));
+    advance(s, 255);
+    assert(first.contactTime && s.target(event.event));
+    const cabin = s.cabin;
+    const damaged = first.strike.part.skin;
+    const firstPosition = first.aircraft.pos.clone();
+
+    s.step([], 0, 0, { ...event, seed: 110000 });
+    const second = s.encounter!;
+    assert(second !== first && !second.contactTime);
+    assert.equal(s.cabin, cabin);
+    assert.equal(first.strike.part.skin, damaged);
+    advance(s, 255);
+    assert(second.contactTime && second.contactTime > first.contactTime);
+    assert.equal(first.aircraft.root.parent, s.root);
+    assert(first.aircraft.pos.distanceTo(firstPosition) > 1);
+    const result = [
+      s.pos.toArray(),
+      s.parts.map((q) => q.hp),
+      first.aircraft.pos.toArray(),
+      second.aircraft.pos.toArray(),
+    ];
+    s.reset();
+    assert(!s.cabin && !s.encounter);
+    assert(!first.aircraft.root.parent && !second.aircraft.root.parent);
+    return result;
+  }
+  try {
+    assert.deepEqual(fly(), fly());
   } finally {
     s.dispose();
   }
