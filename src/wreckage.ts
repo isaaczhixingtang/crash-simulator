@@ -1,9 +1,35 @@
 import * as T from "three";
+import { fractureAttributes } from "./fracture";
 import type { model } from "./fleet";
 import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js";
 
 type Part = ReturnType<typeof model>[number];
 const surface = (q: Part) => ["wing", "stabilizer", "fin"].includes(q.kind);
+
+function fractureVertices(q: Part, geometry: T.BufferGeometry) {
+  const attributes = fractureAttributes.filter(
+    (_, end) => q.fractureNeighbors[end] >= 0,
+  );
+  const data = attributes.map((): number[] => []);
+  return {
+    read: (i: number) =>
+      attributes.map((name) => {
+        const attribute = geometry.getAttribute(name);
+        return new T.Vector4(
+          attribute.getX(i),
+          attribute.getY(i),
+          attribute.getZ(i),
+          attribute.getW(i),
+        );
+      }),
+    emit: (weights: T.Vector4[]) =>
+      weights.forEach((weight, i) => weight.toArray(data[i], data[i].length)),
+    write: (result: T.BufferGeometry) =>
+      attributes.forEach((name, i) =>
+        result.setAttribute(name, new T.Float32BufferAttribute(data[i], 4)),
+      ),
+  };
+}
 
 // Split the painted triangles at a crooked crease. Both sides remain on
 // one rigid body, with a recessed strip of exposed metal between them.
@@ -12,6 +38,7 @@ export function buckle(q: Part, damage: number) {
   const depth = span === 1 ? 0 : 1;
   const width = q.size.getComponent(span);
   const { position, color, normal, surfaceFinish } = q.intact.attributes;
+  const fracture = fractureVertices(q, q.intact);
   const positions: number[] = [],
     colors: number[] = [],
     finishes: number[] = [],
@@ -28,6 +55,7 @@ export function buckle(q: Part, damage: number) {
     return {
       p,
       d,
+      fracture: fracture.read(i),
       finish: new T.Vector2(surfaceFinish.getX(i), surfaceFinish.getY(i)),
       n: new T.Vector3().fromBufferAttribute(normal, i),
       c: new T.Vector3().fromBufferAttribute(color, i),
@@ -44,6 +72,9 @@ export function buckle(q: Part, damage: number) {
         const t = (edge - a.d) / (b.d - a.d);
         out.push({
           d: edge,
+          fracture: a.fracture.map((weight, j) =>
+            weight.clone().lerp(b.fracture[j], t),
+          ),
           finish: a.finish.clone().lerp(b.finish, t),
           p: a.p.clone().lerp(b.p, t),
           n: a.n.clone().lerp(b.n, t).normalize(),
@@ -55,7 +86,11 @@ export function buckle(q: Part, damage: number) {
   }
   function emit(poly: Vertex[], torn: boolean) {
     for (let j = 2; j < poly.length; j++) {
-      for (const { p, n, c, d, finish } of [poly[0], poly[j - 1], poly[j]]) {
+      for (const { p, n, c, d, finish, fracture: weights } of [
+        poly[0],
+        poly[j - 1],
+        poly[j],
+      ]) {
         const angle = (0.13 + damage * 0.25) * (q.side || 1);
         const v = p.clone();
         v.setComponent(
@@ -67,6 +102,19 @@ export function buckle(q: Part, damage: number) {
               Math.max(0, 1 - Math.abs(d) / lip),
         );
         positions.push(v.x, v.y, v.z);
+        // Carry the crease shear through the displaced lip.
+        fracture.emit(
+          weights.map((weight) => {
+            const transformed = weight.clone();
+            const along = weight.getComponent(span);
+            transformed.setComponent(
+              depth,
+              weight.getComponent(depth) +
+                angle * (Math.max(0, d + along - lip) - Math.max(0, d - lip)),
+            );
+            return transformed;
+          }),
+        );
         const dir =
           d > lip
             ? n.clone().applyAxisAngle(axis, span === 0 ? angle : -angle)
@@ -97,7 +145,8 @@ export function buckle(q: Part, damage: number) {
   g.setAttribute("normal", new T.Float32BufferAttribute(normals, 3));
   g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
   g.setAttribute("surfaceFinish", new T.Float32BufferAttribute(finishes, 2));
-  q.mesh.geometry = g;
+  fracture.write(g);
+  q.mesh.geometry = q.skin = g;
   q.mesh.material.color.setScalar(0.83 - 0.28 * damage);
 }
 
@@ -173,9 +222,17 @@ export function tear(q: Part, damage: number, rand: () => number) {
     planes.push(new T.Plane(normal.clone().negate(), depth + normal.dot(pos)));
     holes.push({ pos, normal, color, radius, planes });
   }
-  type Vertex = { p: T.Vector3; n: T.Vector3; c: T.Vector3; f: T.Vector2 };
+  type Vertex = {
+    p: T.Vector3;
+    n: T.Vector3;
+    c: T.Vector3;
+    f: T.Vector2;
+    fracture: T.Vector4[];
+  };
+  const fracture = fractureVertices(q, geometry);
   const attrs = geometry.attributes;
   const read = (i: number): Vertex => ({
+    fracture: fracture.read(i),
     p: new T.Vector3().fromBufferAttribute(attrs.position, i),
     n: new T.Vector3().fromBufferAttribute(attrs.normal, i),
     c: new T.Vector3().fromBufferAttribute(attrs.color, i),
@@ -192,6 +249,9 @@ export function tear(q: Part, damage: number, rand: () => number) {
       if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
         const t = da / (da - db);
         out.push({
+          fracture: a.fracture.map((weight, j) =>
+            weight.clone().lerp(b.fracture[j], t),
+          ),
           p: a.p.clone().lerp(b.p, t),
           n: a.n.clone().lerp(b.n, t).normalize(),
           c: a.c.clone().lerp(b.c, t),
@@ -209,6 +269,7 @@ export function tear(q: Part, damage: number, rand: () => number) {
     for (let i = 2; i < poly.length; i++)
       for (const x of [poly[0], poly[i - 1], poly[i]]) {
         positions.push(...x.p.toArray());
+        fracture.emit(x.fracture);
         normals.push(...x.n.toArray());
         colors.push(...x.c.toArray());
         finishes.push(...x.f.toArray());
@@ -242,7 +303,8 @@ export function tear(q: Part, damage: number, rand: () => number) {
     "surfaceFinish",
     new T.Float32BufferAttribute(finishes, 2),
   );
+  fracture.write(result);
   geometry.dispose();
-  q.mesh.geometry = result;
+  q.mesh.geometry = q.skin = result;
   return holes;
 }

@@ -1,3 +1,4 @@
+import { fractureGeometry } from "./fracture";
 import { airflow, buckle, tear } from "./wreckage";
 import { plume } from "./effects";
 import * as T from "three";
@@ -70,6 +71,7 @@ export class Sim {
   // Connected pieces use the lead part's local frame until the next failure.
   assemblies = new Map<Part, Part[]>();
   carried = new Set<Part>();
+  private fractureDirty = false;
   events = new Set<Emergency>();
   failed = new Set<Part>();
   windshearStarted = 0;
@@ -261,8 +263,11 @@ export class Sim {
   }
   dispose() {
     this.clearEncounter();
-    for (const part of this.parts)
-      if (part.intact !== part.mesh.geometry) part.intact.dispose();
+    for (const part of this.parts) {
+      if (part.skin !== part.mesh.geometry) part.skin.dispose();
+      if (part.intact !== part.skin && part.intact !== part.mesh.geometry)
+        part.intact.dispose();
+    }
     dispose(this.root);
   }
   private disableEngine(q: Part) {
@@ -327,6 +332,7 @@ export class Sim {
     this.failed.clear();
     this.assemblies.clear();
     this.carried.clear();
+    this.fractureDirty = false;
     this.fragments.clear();
     this.crashStart = 0;
     this.rubble.count = 0;
@@ -337,10 +343,10 @@ export class Sim {
       if (o.mesh) o.mesh.visible = true;
     }
     for (const q of this.parts) {
-      if (q.mesh.geometry !== q.intact) {
-        q.mesh.geometry.dispose();
-        q.mesh.geometry = q.intact;
-      }
+      if (q.mesh.geometry !== q.skin) q.mesh.geometry.dispose();
+      if (q.skin !== q.intact) q.skin.dispose();
+      q.mesh.geometry = q.skin = q.intact;
+      q.fractureMask = 0;
       q.cohesion = 0;
       q.loose = false;
       q.heat = 0;
@@ -439,6 +445,7 @@ export class Sim {
   }
   shatter(q: Part, power: number, normal: T.Vector3, velocity: T.Vector3) {
     if (!q.mesh.visible) return;
+    this.fractureDirty = true;
     this.fragments.scatter(q.mesh, velocity, normal, power, this.p.r, () =>
       this.rand(),
     );
@@ -461,6 +468,12 @@ export class Sim {
   ) {
     if (q.loose) return;
     q.loose = true;
+    this.fractureDirty = true;
+    if (q.mesh.geometry !== q.skin) {
+      q.mesh.geometry.dispose();
+      q.mesh.geometry = q.skin;
+      q.fractureMask = 0;
+    }
     if (q.kind === "nose") this.brake = false;
     q.hp = 0;
     q.vel
@@ -551,6 +564,29 @@ export class Sim {
           q.mesh.visible ? (connected ? leader : q) : undefined,
         );
   }
+  private updateFractures() {
+    if (!this.fractureDirty) return;
+    this.fractureDirty = false;
+    const carriedBy = new Map<Part, Part>();
+    for (const [leader, members] of this.assemblies)
+      for (const member of members) carriedBy.set(member, leader);
+    const body = (part: Part) =>
+      part.loose ? (carriedBy.get(part) ?? part) : this.parts[0];
+    for (const q of this.parts) {
+      if (!q.mesh.visible) continue;
+      let mask = 0;
+      for (const [end, index] of q.fractureNeighbors.entries()) {
+        if (index < 0) continue;
+        const neighbor = this.parts[index];
+        if (!neighbor.mesh.visible || body(q) !== body(neighbor))
+          mask |= 1 << end;
+      }
+      if (mask === q.fractureMask) continue;
+      if (q.mesh.geometry !== q.skin) q.mesh.geometry.dispose();
+      q.mesh.geometry = fractureGeometry(q.skin, mask);
+      q.fractureMask = mask;
+    }
+  }
   poseMember(leader: Part, member: Part) {
     member.mesh.quaternion.copy(leader.mesh.quaternion);
     member.mesh.position
@@ -598,6 +634,7 @@ export class Sim {
   }
   step(keys: string[], mx = 0, my = 0, event?: EmergencyAction) {
     if (event) this.trigger(event);
+    this.updateFractures();
     const pilot = !this.controlsLost,
       down = (k: string) => Number(pilot && keys.includes(k)),
       p = this.p;
@@ -832,7 +869,10 @@ export class Sim {
           if (water) {
             q.heat = 0;
             q.vel.multiplyScalar(0.94);
-            if (x.y < -2 * p.r) m.visible = false;
+            if (x.y < -2 * p.r && m.visible) {
+              m.visible = false;
+              this.fractureDirty = true;
+            }
           } else {
             x.y += correction;
             q.vel.y = Math.abs(q.vel.y) * 0.28;
@@ -929,6 +969,7 @@ export class Sim {
         member.mesh.visible = leader.mesh.visible;
       }
     }
+    this.updateFractures();
     this.fragments.step(this.map, dt);
     if (this.parts[0].loose) {
       this.pos.copy(this.parts[0].mesh.position);
