@@ -312,6 +312,7 @@ function App() {
                   " · "}
                 {activeEmergencies.length > 0 &&
                   !s.impact &&
+                  !s.belly &&
                   (!s.stall || s.controlsLost) &&
                   activeEmergencies.join(" · ") +
                     (s.failed.size
@@ -319,17 +320,21 @@ function App() {
                       : "")}
                 {s.water
                   ? "WATER IMPACT"
-                  : s.impact
-                    ? "STRUCTURAL FAILURE"
-                    : s.stall && !s.controlsLost
-                      ? "STALL"
-                      : s.events.size || s.controlsLost
-                        ? ""
-                        : s.ground
-                          ? "GROUND"
-                          : g.mouse
-                            ? "MOUSE STEERING"
-                            : ""}
+                  : s.belly
+                    ? s.vel.length() < 1
+                      ? "BELLY LANDING · STOPPED"
+                      : "BELLY SLIDE"
+                    : s.impact
+                      ? "STRUCTURAL FAILURE"
+                      : s.stall && !s.controlsLost
+                        ? "STALL"
+                        : s.events.size || s.controlsLost
+                          ? ""
+                          : s.ground
+                            ? "GROUND"
+                            : g.mouse
+                              ? "MOUSE STEERING"
+                              : ""}
               </div>
               {s.encounter && (
                 <div className="collision-alert">

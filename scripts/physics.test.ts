@@ -10,8 +10,8 @@ const fresh = () => new Sim(fleet[0], 0, airport);
 function advance(s: Sim, n: number, keys: string[] = []) {
   for (let i = 0; i < n; i++) s.step(keys);
 }
-test("22 unique aircraft launch level with correct engine and gear counts, then climb", () => {
-  assert.equal(new Set(fleet.map((a) => a.name)).size, 22);
+test("26 unique aircraft launch level with correct engine and gear counts, then climb", () => {
+  assert.equal(new Set(fleet.map((a) => a.name)).size, 26);
   for (const p of fleet) {
     const s = new Sim(p, 0, airport);
     assert.equal(
@@ -50,6 +50,7 @@ test("stall, flaps, yaw, roll, mouse steering, throttle and brakes", () => {
 test("gear absorbs gentle touchdown and allows rotation", () => {
   const s = fresh();
   s.gear = true;
+  s.gearProgress = 1;
   s.pos.y = s.p.r * 2.7 + 0.04;
   s.vel.y = -2;
   advance(s, 45);
@@ -113,6 +114,7 @@ test("forest valley terrain and water impact without ignition", () => {
 test("ramp launches gear and sandbox barriers break", () => {
   const s = new Sim(fleet[0], 4);
   s.gear = true;
+  s.gearProgress = 1;
   s.pos.set(0, s.p.r * 2.7, -304);
   s.step([]);
   assert(s.vel.y > 0);
@@ -128,6 +130,7 @@ test("touchdown loads distinguish safe landing, nose gear collapse and full brea
   const land = (sink: number) => {
     s.reset();
     s.gear = true;
+    s.gearProgress = 1;
     s.pos.y = s.p.r * 2.7 + 0.01;
     s.vel.y = -sink;
     advance(s, 65);
@@ -349,6 +352,7 @@ test("a moderate fuselage strike leaves recognizable wreckage while a fast norma
 test("a hard runway crash leaves a mix of fractured sections and scattered debris", () => {
   const s = fresh();
   s.gear = true;
+  s.gearProgress = 1;
   s.pos.y = s.p.r * 2.7 + 0.01;
   s.vel.y = -55;
   advance(s, 450);
@@ -677,6 +681,7 @@ test("terrain lookahead warns before flat impact and suppresses post-impact aler
 test("level flight toward rising terrain warns while retreating and normal landings stay quiet", () => {
   const mountains = new Sim(fleet[0], 2);
   mountains.gear = true;
+  mountains.gearProgress = 1;
   mountains.pos.set(0, 70, 0);
   mountains.vel.set(115, 0, 0);
   assert.equal(terrainWarning(mountains), "terrain");
@@ -788,4 +793,93 @@ test("landing gear doors, extension, reversal, jam and reset", () => {
     assert.equal(s.gearProgress, 1);
     s.dispose();
   }
+});
+
+test("four trijets have independent wing or aft engines and a centre engine attached to the tail", () => {
+  for (const p of fleet.slice(22)) {
+    const s = new Sim(p, 0, airport);
+    const engines = s.parts.filter((q) => q.kind === "engine");
+    assert.deepEqual(
+      engines.map((q) => q.side),
+      [-1, 1, 0],
+    );
+    assert.equal(engines[2].home.x, 0);
+    assert(engines[2].home.y > p.r);
+    assert.equal(s.parts[engines[2].parent].kind, "tail");
+    assert.equal(engines[0].home.z > 0, p.name === "Boeing 727");
+    s.trigger("Engine failure");
+    assert.equal(s.runningEngines, 2);
+    s.trigger("Total engine failure");
+    assert.equal(s.runningEngines, 0);
+    s.reset();
+    s.trigger("Tail separation");
+    assert(engines[2].loose && s.runningEngines === 2);
+    s.dispose();
+  }
+});
+test("727 wheels-up approach sheds panels and chunks progressively, stops, and replays identically", () => {
+  const s = new Sim(fleet[25], 0, airport);
+  const fly = () => {
+    advance(s, 17, ["arrowup", "s"]);
+    advance(s, 1333, ["s"]);
+    assert(s.belly && s.ground && !s.parts[0].loose);
+    const initial = s.fragments.pieces.length;
+    assert(initial > 0 && s.parts[0].skin !== s.parts[0].intact);
+    assert(s.vel.length() > 75);
+    advance(s, 1050);
+    assert.equal(s.vel.length(), 0);
+    assert(s.fragments.pieces.length > initial);
+    assert(s.fragments.pieces.some((q) => q.size.x > s.p.r));
+    assert(s.fragments.pieces.some((q) => q.asleep));
+    const count = s.fragments.pieces.length;
+    advance(s, 90);
+    assert.equal(s.fragments.pieces.length, count);
+    return [s.pos.toArray(), ...s.fragments.pieces.map((q) => q.pos.toArray())];
+  };
+  const expected = fly();
+  s.reset();
+  assert(!s.belly && s.parts.every((q) => q.skin === q.intact));
+  assert.deepEqual(fly(), expected);
+  s.dispose();
+});
+test("missing main gear and partial extension allow a skid while a severe wheels-up strike breaks the core", () => {
+  const s = new Sim(fleet[25], 0, airport);
+  for (const extension of [0.35, 1]) {
+    s.reset();
+    s.gear = true;
+    s.gearProgress = extension;
+    if (extension === 1)
+      s.detach(
+        s.parts.find((q) => q.kind === "gear" && q.side === 1)!,
+        15,
+      );
+    s.pos.y = s.p.r + 0.01;
+    s.vel.set(0, -2, -70);
+    advance(s, 10);
+    assert(
+      s.belly && !s.parts[0].loose && s.parts[0].skin !== s.parts[0].intact,
+    );
+  }
+  s.reset();
+  s.pos.y = s.p.r + 0.01;
+  s.vel.set(0, -76, -90);
+  advance(s, 3);
+  assert(!s.belly && s.parts[0].loose);
+  s.dispose();
+});
+test("higher sink rate and speed accelerate underside damage", () => {
+  const s = new Sim(fleet[25], 0, airport);
+  const land = (sink: number, speed: number) => {
+    s.reset();
+    s.pos.y = s.p.r + 0.01;
+    s.vel.set(0, -sink, -speed);
+    advance(s, 90);
+    assert(s.belly && !s.parts[0].loose);
+    return s.fragments.pieces.length;
+  };
+  const gentle = land(1, 70);
+  assert(gentle > 0);
+  assert(land(10, 70) > gentle);
+  assert(land(1, 120) > gentle);
+  s.dispose();
 });

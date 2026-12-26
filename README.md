@@ -1,12 +1,14 @@
 # Impact Flight Simulator
 
-A desktop WebGL 2 game built with React, TypeScript, Vite and Three.js. Choose from 22 aircraft and five environments. Free flight starts airborne. Change History also includes runway starts.
+A desktop WebGL 2 game built with React, TypeScript, Vite and Three.js. Choose from 26 aircraft and five environments. Free flight starts airborne. Change History also includes runway starts.
 
 ## Play locally
 
 Use Node.js 24 and npm. Run `npm ci --include=dev` followed by `npm run dev`. Open the address Vite prints, usually [localhost:5173](http://localhost:5173).
 
 For a first crash, start the 737 at the airport. Hold ↑ for about a second to pitch down, release and wait for impact. Press P to replay it at quarter speed. Drag to look around the debris. For a city collision, fly straight ahead from the default spawn. Try a gentle landing with gear down, wings level and a descent below 5 m/s.
+
+For a [belly landing](evidence/trijets/belly-landing.mp4), select the Boeing 727 at the airport. Hold S to idle the engines and tap ↑ for about 0.2 seconds to lower the nose by 3–4°. Leave the wheels up and keep the wings level. The fuselage sheds panels as it slides. A faster, harder touchdown can tear out larger pieces or break up the aircraft.
 
 | Control | Action |
 | --- | --- |

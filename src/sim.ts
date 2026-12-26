@@ -328,6 +328,57 @@ export class Sim {
   holdTime = 0;
   emergencyActive = false;
   touchdown = 0;
+  belly = false;
+  private wear = 0;
+  private sink = 0;
+  private cuts = 0;
+
+  get supportingGear() {
+    return (
+      this.gearProgress >= 0.99 &&
+      this.parts.filter((q) => q.kind === "gear" && q.side && !q.loose)
+        .length === 2
+    );
+  }
+
+  private scrape(speed: number) {
+    if (speed < 1) return;
+    const r = this.p.r;
+    const contact = this.pos.clone();
+    contact.y -= r * 0.94;
+    contact.add(new V(0, 0, this.p.l * 0.17).applyAxisAngle(up, this.yaw));
+    if (this.rand() < Math.min(0.9, speed / 115))
+      this.emit(contact, "spark", 3, Math.min(18, speed * 0.22));
+    if (this.rand() < speed / 500) this.emit(contact, "smoke", 1, 3);
+    // Accumulate abrasion by distance, with extra load from speed and touchdown.
+    this.wear += speed * dt * (0.45 + speed / 115 + this.sink / 12);
+    if (this.wear < 38 || this.cuts >= 24) return;
+    this.wear -= 38;
+    const q = this.parts[[0, 2, 3][this.cuts++ % 3]];
+    if (q.loose) return;
+    const chunk = this.rand() < Math.min(0.36, speed / 1100 + this.sink / 42);
+    const radius =
+      r * (chunk ? 0.7 + this.rand() * 0.23 : 0.18 + this.rand() * 0.2);
+    if (q.mesh.geometry !== q.skin) {
+      q.mesh.geometry.dispose();
+      q.mesh.geometry = q.skin;
+      q.fractureMask = 0;
+      this.fractureDirty = true;
+    }
+    const holes = tear(q, 0, () => this.rand(), radius);
+    if (!holes.length) return;
+    q.hp = Math.max(0.1, q.hp - (chunk ? 0.15 : 0.034));
+    this.fragments.scatter(
+      q.mesh,
+      this.vel,
+      up,
+      Math.min(85, speed * 0.52 + this.sink * 3),
+      r,
+      () => this.rand(),
+      1,
+      holes,
+    );
+  }
   rand() {
     return (this.seed = (this.seed * 16807) % 2147483647) / 2147483647;
   }
@@ -335,6 +386,8 @@ export class Sim {
     this.filmFrame = -1;
     this.holdTime = 0;
     this.touchdown = 0;
+    this.belly = false;
+    this.wear = this.sink = this.cuts = 0;
     this.clearEncounter();
     Object.assign(this, {
       pitch: 0,
@@ -411,20 +464,24 @@ export class Sim {
         v,
         type,
         life:
-          (0.48 + this.rand()) *
-          (type === "smoke" ? 3 : type === "fire" ? 0.68 : 1.6),
+          type === "spark"
+            ? 0.38
+            : (0.48 + this.rand()) *
+              (type === "smoke" ? 3 : type === "fire" ? 0.68 : 1.6),
         age: 0,
         size:
-          (0.45 + this.rand()) *
-          (type === "fire"
-            ? this.p.r * 0.54
-            : type === "smoke"
-              ? this.p.r * 0.57
-              : type === "water"
-                ? 0.93
-                : type === "leak"
-                  ? 0.14
-                  : 1),
+          type === "spark"
+            ? 0.17
+            : (0.45 + this.rand()) *
+              (type === "fire"
+                ? this.p.r * 0.54
+                : type === "smoke"
+                  ? this.p.r * 0.57
+                  : type === "water"
+                    ? 0.93
+                    : type === "leak"
+                      ? 0.14
+                      : 1),
       });
     }
     if (this.particles.length > 650)
@@ -457,25 +514,27 @@ export class Sim {
       obj.updateMatrix();
       mesh.setMatrixAt(mesh.count, obj.matrix);
       color.set(
-        type === "water"
-          ? j % 2
-            ? 0xdffaff
-            : 0x95dcee
-          : type === "fire"
-            ? t < 0.25
-              ? 0xffd96a
-              : t < 0.57
-                ? 0xff7807
-                : 0xf44308
-            : type === "smoke"
-              ? j % 2
-                ? 0x333842
-                : 0x4a4b4c
-              : type === "leak"
-                ? 0x889294
-                : j % 2
-                  ? 0x73828a
-                  : 0x364554,
+        type === "spark"
+          ? 0xffbb31
+          : type === "water"
+            ? j % 2
+              ? 0xdffaff
+              : 0x95dcee
+            : type === "fire"
+              ? t < 0.25
+                ? 0xffd96a
+                : t < 0.57
+                  ? 0xff7807
+                  : 0xf44308
+              : type === "smoke"
+                ? j % 2
+                  ? 0x333842
+                  : 0x4a4b4c
+                : type === "leak"
+                  ? 0x889294
+                  : j % 2
+                    ? 0x73828a
+                    : 0x364554,
       );
       mesh.setColorAt(mesh.count++, color);
     });
@@ -700,9 +759,9 @@ export class Sim {
     const pilot = !this.controlsLost,
       down = (k: string) => Number(pilot && keys.includes(k)),
       p = this.p;
-    if (down("g") && !this.events.has("Landing gear jam"))
+    if (!this.belly && down("g") && !this.events.has("Landing gear jam"))
       this.gear = !this.gear;
-    if (!this.events.has("Landing gear jam")) {
+    if (!this.belly && !this.events.has("Landing gear jam")) {
       this.gearProgress = clamp(
         this.gearProgress + ((this.gear ? 1 : -1) * dt) / 3,
         0,
@@ -791,6 +850,11 @@ export class Sim {
             p.n
           : 0) +
         Math.sin(this.roll) * 0.52);
+    if (this.belly) {
+      this.pitch *= 0.85;
+      this.roll *= 0.85;
+      this.throttle = 0;
+    }
     const rot = new T.Quaternion().setFromEuler(
       new T.Euler(this.pitch, this.yaw, this.roll, "YXZ"),
     );
@@ -835,7 +899,7 @@ export class Sim {
           ((thrust - drag) * (p.type === "Military" ? 26 : 10) -
             9.81 * Math.sin(this.pitch) -
             shear * 9 -
-            (this.ground ? 1.2 : 0)),
+            (this.belly ? 6.8 + speed * 0.038 : this.ground ? 1.2 : 0)),
     );
     this.vel.x = -Math.sin(this.yaw) * next;
     this.vel.z = -Math.cos(this.yaw) * next;
@@ -871,10 +935,46 @@ export class Sim {
       )
         support = o.size.y * (0.5 + (o.center.z - this.pos.z) / o.size.z);
     const wet = this.map === 3 && floor === 0;
+    const supported = this.supportingGear;
+    const clearance =
+      p.r *
+      (p.type === "Military" && p.id !== 12
+        ? 0.74
+        : p.id === 7
+          ? 0.86
+          : p.id === 17 || p.id === 18
+            ? 0.91
+            : 1);
+    const controlled =
+      !wet &&
+      !this.parts[0].loose &&
+      (!supported || this.belly) &&
+      this.vel.y >= -12 &&
+      this.vel.y <= 0.5 &&
+      Math.abs(this.roll) < 0.18 &&
+      Math.abs(this.pitch) < 0.16 &&
+      speed < p.stall * 2.1;
+    // Longitudinal contact moves toward the centre as the fuselage settles flat.
+    const contactHeight =
+      clearance + 0.3 * p.l * Math.abs(Math.sin(this.pitch));
+    const skid =
+      controlled &&
+      this.pos.y <= support + contactHeight + (this.belly ? p.r * 0.3 : 0.04);
+    if (skid) {
+      if (!this.belly) {
+        this.sink = Math.max(0, -this.vel.y);
+        this.wear = 38 + this.sink * 9;
+        this.touchdown = this.time;
+      }
+      this.pos.y = support + contactHeight;
+      this.vel.y = 0;
+      this.ground = true;
+    }
+    this.belly = skid;
     if (
       !wet &&
-      live("gear").length >= 2 &&
-      this.gear &&
+      !skid &&
+      supported &&
       this.pos.y <= support + p.r * 2.7 &&
       this.vel.y >= -12 &&
       this.vel.y <= 0.05 &&
@@ -950,6 +1050,17 @@ export class Sim {
         q.mesh.rotateZ(bend);
       }
     }
+    if (controlled) {
+      for (const q of this.parts) {
+        if (q.loose || !q.mesh.visible) continue;
+        if (
+          (q.kind === "engine" || q.kind === "gear") &&
+          q.mesh.position.y - q.radius <= support + 0.04
+        )
+          this.detach(q, 14 + speed * 0.14);
+      }
+    }
+    if (this.belly) this.scrape(speed);
     this.stepEncounter();
     for (const q of this.parts) {
       const m = q.mesh,
@@ -986,7 +1097,7 @@ export class Sim {
           correction = -Infinity;
           if (x.y < h + reach * 2 + 5) {
             // A film can advance many physics ticks per render on a wide shot.
-            const stride = this.filmFrame >= 0 ? 32 : 1;
+            const stride = this.filmFrame >= 0 ? 32 : this.belly ? 16 : 1;
             correction = groundCorrection(
               this.map,
               m.geometry,
@@ -1034,7 +1145,8 @@ export class Sim {
         }
       } else if (
         x.y - q.radius <= h + 0.04 &&
-        !(this.ground && q.kind === "gear")
+        !(this.ground && q.kind === "gear") &&
+        !(controlled && !water && h <= support + 0.04)
       ) {
         const normal =
           this.map === 2 || (this.map === 3 && !water)
@@ -1130,7 +1242,8 @@ export class Sim {
     for (const a of this.particles) {
       a.age += dt;
       a.pos.addScaledVector(a.v, dt);
-      if (a.type === "water" || a.type === "rubble") a.v.y -= dt * 24;
+      if (a.type === "water" || a.type === "rubble" || a.type === "spark")
+        a.v.y -= dt * 24;
     }
     this.particles = this.particles.filter((a) => a.age < a.life);
   }
