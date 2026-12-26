@@ -1,3 +1,5 @@
+import { Cabin } from "./cabin";
+import { intercept } from "./midair";
 import { mission } from "./history";
 import { activate, configure } from "./recovery";
 import { fractureGeometry } from "./fracture";
@@ -31,10 +33,15 @@ export const emergencies = [
 export type Emergency = (typeof emergencies)[number];
 export type EmergencyAction =
   | Exclude<Emergency, "Midair Collision">
-  | { event: "Midair Collision"; aircraftId: number };
+  | { event: "Midair Collision"; aircraftId: number; seed?: number };
 type Encounter = {
   aircraft: Sim;
   direction: T.Vector3;
+  strike: NonNullable<ReturnType<typeof intercept>>;
+  embedded: boolean;
+  nose: T.Vector3;
+  attitude: T.Quaternion;
+  penetration: number;
   started: number;
   range: number;
   contactTime?: number;
@@ -81,6 +88,11 @@ export class Sim {
   failed = new Set<Part>();
   windshearStarted = 0;
   encounter?: Encounter;
+  cabin?: Cabin;
+  private addCabin() {
+    this.cabin = new Cabin(this.p, this.parts);
+    this.root.add(this.cabin.root);
+  }
   get controlsLost() {
     return this.parts[1].loose;
   }
@@ -159,15 +171,37 @@ export class Sim {
     if (typeof action !== "string") {
       const plane = fleet[action.aircraftId];
       if (!plane) return;
+      const strike = intercept(this.parts, this.p, action.seed ?? 1);
+      if (!strike) return;
       const aircraft = new Sim(plane, this.map, { ...this.env, objects: [] });
-      const direction = new V(0.86, 0.14, -0.51)
-        .normalize()
-        .applyAxisAngle(up, this.yaw);
-      aircraft.yaw = Math.atan2(direction.x, direction.z);
-      aircraft.pitch = -Math.asin(direction.y);
+      this.addCabin();
+      aircraft.addCabin();
+      for (const { hinge } of aircraft.gearDoors) hinge.visible = false;
+      const { direction } = strike;
+      const attitude = new T.Quaternion().setFromEuler(
+        new T.Euler(
+          -Math.asin(direction.y),
+          Math.atan2(direction.x, direction.z),
+          0,
+          "YXZ",
+        ),
+      );
+      attitude.premultiply(strike.part.mesh.quaternion.clone().invert());
+      const front = aircraft.parts[1];
+      // Use the foremost skin vertex, including drooped or off-axis noses.
+      const vertices = front.skin.attributes.position;
+      let tip = 0;
+      for (let i = 1; i < vertices.count; i++)
+        if (vertices.getZ(i) < vertices.getZ(tip)) tip = i;
+      const nose = new V().fromBufferAttribute(vertices, tip).add(front.home);
       this.encounter = {
         aircraft,
         direction,
+        strike,
+        nose,
+        attitude,
+        embedded: false,
+        penetration: 0,
         started: this.time,
         range: 48 + Math.max(this.p.l, this.p.w, plane.l, plane.w) * 1.7,
       };
@@ -213,53 +247,118 @@ export class Sim {
     }
   }
   private stepEncounter() {
-    const encounter = this.encounter;
-    if (!encounter) return;
-    const { aircraft, direction, started, range, contactTime } = encounter;
-    if (contactTime !== undefined) {
+    const e = this.encounter;
+    if (!e) return;
+    const { aircraft, strike, direction, contactTime } = e;
+    const { part, pos, axis, normal } = strike;
+    if (e.embedded && !part.mesh.visible) {
+      e.embedded = false;
+      aircraft.hit(aircraft.parts[1], 80, false, direction);
+    }
+    if (contactTime !== undefined && !e.embedded) {
       aircraft.step([]);
       return;
     }
-    if (this.parts[0].loose || this.ground) {
+    if (
+      contactTime === undefined &&
+      (this.parts[0].loose || this.ground || part.loose)
+    ) {
       this.clearEncounter();
       return;
     }
-    const age = this.time - started;
-    const rot = new T.Quaternion().setFromEuler(
-      new T.Euler(aircraft.pitch, aircraft.yaw, 0, "YXZ"),
-    );
-    const nose = aircraft.parts[1];
-    // Script the intercept against the current player pose, so turns and climbs
-    // during the encounter still lead to contact.
-    const closingSpeed = range / 2.8;
-    const gap = Math.max(0, range - age * closingSpeed);
+    const rotation = part.mesh.quaternion.clone().multiply(e.attitude);
+    direction.copy(axis).applyQuaternion(part.mesh.quaternion);
+    const speed = e.range / 2.8;
+    const gap = e.range - (this.time - e.started) * speed;
+    const contact = pos
+      .clone()
+      .applyQuaternion(part.mesh.quaternion)
+      .add(part.mesh.position);
+    const depth =
+      contactTime === undefined
+        ? Math.max(0, gap)
+        : -e.penetration * Math.min(1, (this.time - contactTime) * 9);
     aircraft.pos
-      .copy(this.parts[0].mesh.position)
-      .addScaledVector(direction, gap)
-      .sub(nose.home.clone().applyQuaternion(rot));
-    aircraft.vel.copy(this.vel).addScaledVector(direction, -closingSpeed);
-    for (const part of aircraft.parts) {
-      part.mesh.position.copy(part.home).applyQuaternion(rot).add(aircraft.pos);
-      part.mesh.quaternion.copy(rot);
+      .copy(contact)
+      .addScaledVector(direction, depth)
+      .sub(e.nose.clone().applyQuaternion(rotation));
+    aircraft.vel.copy(part.loose ? part.vel : this.vel);
+    if (contactTime === undefined)
+      aircraft.vel.addScaledVector(direction, -speed);
+    for (const q of aircraft.parts) {
+      q.mesh.position.copy(q.home).applyQuaternion(rotation).add(aircraft.pos);
+      q.mesh.quaternion.copy(rotation);
     }
-    for (const incoming of aircraft.parts) {
-      if (!incoming.mesh.visible) continue;
-      for (const player of this.parts) {
-        if (player.loose || !player.mesh.visible) continue;
-        if (
-          incoming.mesh.position.distanceToSquared(player.mesh.position) >
-          (incoming.radius + player.radius) ** 2
-        )
-          continue;
-        const force = clamp(64 + closingSpeed * 0.4, 72, 99);
-        encounter.contactTime = this.time;
-        this.hit(player, force, false, direction.clone().negate());
-        aircraft.hit(incoming, force, false, direction);
-        return;
-      }
+    aircraft.cabin?.step(dt, aircraft.vel, this.map);
+    if (contactTime !== undefined || gap > 0) return;
+    e.contactTime = this.time;
+    const size = aircraft.p.l / this.p.l;
+    const power = clamp(speed * (0.7 + size), 38, 98);
+    const plate = ["wing", "stabilizer", "fin"].includes(part.kind);
+    const radius = Math.min(
+      this.p.r * (plate ? 0.42 : 0.85),
+      aircraft.p.r * 2.45 + speed * 0.017,
+    );
+    const outward = normal.clone().applyQuaternion(part.mesh.quaternion);
+    e.embedded =
+      size < 0.59 && aircraft.p.w < this.p.w * 0.7 && axis.dot(normal) > 0.48;
+    e.penetration = Math.min(radius * 0.8, aircraft.p.l * 0.22);
+    // Remove only the skin at contact. The existing structural failure model
+    // still handles a heavy strike on a lifting surface or an engine.
+    if (part.mesh.geometry !== part.skin) {
+      part.mesh.geometry.dispose();
+      part.mesh.geometry = part.skin;
+      part.fractureMask = 0;
+      this.fractureDirty = true;
+    }
+    const holes = tear(part, 0, () => this.rand(), 0, { pos, normal, radius });
+    this.impact = this.time;
+    part.hp = Math.max(
+      0.08,
+      part.hp - power * (plate && e.embedded ? 0.001 : 0.006),
+    );
+    const chips = Array.from({ length: 32 }, (_, i) => {
+      const hole = holes[i % holes.length];
+      return { ...hole, radius: radius * (0.045 + this.rand() * 0.19) };
+    });
+    this.fragments.scatter(
+      part.mesh,
+      this.vel,
+      outward,
+      power,
+      radius,
+      () => this.rand(),
+      1,
+      chips,
+    );
+    this.emit(contact, "spark", 24, 18);
+    this.emit(contact, "fire", 9, 8);
+    this.cabin?.impulse(part, pos, normal, radius, power);
+    this.vel.addScaledVector(direction, -power * Math.min(0.16, size * 0.14));
+    if (!e.embedded && this.parts.indexOf(part) > 4)
+      this.hit(part, power, false, outward);
+    const nose = aircraft.parts[1];
+    aircraft.cabin?.impulse(
+      nose,
+      e.nose.clone().sub(nose.home),
+      new V(0, 0, -1),
+      0,
+      power,
+    );
+    if (e.embedded) {
+      nose.hp = 0.35;
+      aircraft.vel.copy(this.vel);
+    } else {
+      const angles = new T.Euler().setFromQuaternion(rotation, "YXZ");
+      aircraft.pitch = angles.x;
+      aircraft.yaw = angles.y;
+      aircraft.roll = angles.z;
+      aircraft.hit(nose, Math.max(70, power), false, direction);
     }
   }
   private clearEncounter() {
+    this.cabin?.dispose();
+    this.cabin = undefined;
     if (!this.encounter) return;
     const { aircraft } = this.encounter;
     this.root.remove(aircraft.root);
@@ -488,6 +587,7 @@ export class Sim {
       this.particles.splice(0, this.particles.length - 650);
   }
   drawFx() {
+    this.cabin?.draw();
     this.encounter?.aircraft.drawFx();
     this.fragments.draw();
     const obj = new T.Object3D(),
@@ -633,7 +733,9 @@ export class Sim {
         q.mesh.material.color.setScalar(0.91);
         this.poseMember(leader, q);
       } else {
-        buckle(q, damage);
+        // Buckling rebuilds from the original mesh, which would seal a puncture.
+        if (this.encounter?.strike.part !== q || !this.encounter.contactTime)
+          buckle(q, damage);
         const origins = tear(q, damage, () => this.rand());
         this.fragments.scatter(
           q.mesh,
@@ -1061,7 +1163,7 @@ export class Sim {
       }
     }
     if (this.belly) this.scrape(speed);
-    this.stepEncounter();
+
     for (const q of this.parts) {
       const m = q.mesh,
         x = m.position;
@@ -1234,6 +1336,8 @@ export class Sim {
       }
     }
     this.updateFractures();
+    this.stepEncounter();
+    this.cabin?.step(dt, this.vel, this.map);
     this.fragments.step(this.map, dt);
     if (this.parts[0].loose) {
       this.pos.copy(this.parts[0].mesh.position);
