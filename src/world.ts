@@ -288,6 +288,8 @@ export function sky(scene: T.Scene) {
  }`,
     }),
   );
+  // Let opaque scenery reject covered pixels before running cloud noise.
+  dome.renderOrder = 1;
   scene.add(dome, hemi, sun, sun.target);
   return (pos: T.Vector3) => {
     dome.position.copy(pos);

@@ -41,6 +41,8 @@ function shardGeometry() {
   return geometry;
 }
 export class Fragments {
+  private orientation = new T.Quaternion();
+  private transform = new T.Matrix4();
   mesh = new T.InstancedMesh(
     shardGeometry(),
     new T.MeshLambertMaterial({ flatShading: true }),
@@ -85,8 +87,8 @@ export class Fragments {
     );
     if (!count) return;
     // Sample painted surfaces by area so fine details don't dominate the debris.
-    const sampler = new MeshSurfaceSampler(mesh).build();
-    Object.assign(sampler, { randomFunction: rand });
+    const sampler = origins ? undefined : new MeshSurfaceSampler(mesh).build();
+    if (sampler) Object.assign(sampler, { randomFunction: rand });
     const color = new T.Color(),
       surface = new T.Vector3();
     const impulse = velocity
@@ -98,7 +100,7 @@ export class Fragments {
         pos.copy(origins[i].pos);
         surface.copy(origins[i].normal);
         color.copy(origins[i].color);
-      } else sampler.sample(pos, surface, color);
+      } else sampler!.sample(pos, surface, color);
       pos.applyQuaternion(mesh.quaternion).add(mesh.position);
       const vel = impulse
         .clone()
@@ -148,7 +150,7 @@ export class Fragments {
       const floor = height(map, pos.x, pos.z);
       const reach = size.length();
       if (pos.y > floor + reach * 2 + 5) continue;
-      const orientation = new T.Quaternion().setFromEuler(rotation);
+      const orientation = this.orientation.setFromEuler(rotation);
       const correction = groundCorrection(
         map,
         this.mesh.geometry,
@@ -180,15 +182,19 @@ export class Fragments {
     }
   }
   draw() {
-    const obj = new T.Object3D();
-    this.mesh.count = this.pieces.length;
+    const count = (this.mesh.count = this.pieces.length);
+    if (!count) return;
     this.pieces.forEach(({ pos, rotation, size }, i) => {
-      obj.position.copy(pos);
-      obj.rotation.copy(rotation);
-      obj.scale.copy(size);
-      obj.updateMatrix();
-      this.mesh.setMatrixAt(i, obj.matrix);
+      this.transform.compose(
+        pos,
+        this.orientation.setFromEuler(rotation),
+        size,
+      );
+      this.mesh.setMatrixAt(i, this.transform);
     });
-    this.mesh.instanceMatrix.needsUpdate = true;
+    const matrices = this.mesh.instanceMatrix;
+    matrices.clearUpdateRanges();
+    matrices.addUpdateRange(0, count * matrices.itemSize);
+    matrices.needsUpdate = true;
   }
 }

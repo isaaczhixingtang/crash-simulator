@@ -11,7 +11,6 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
   const renderer = new T.WebGLRenderer({
     canvas,
     antialias: true,
-    preserveDrawingBuffer: true,
   });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
@@ -363,12 +362,14 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
         game.sound && play && !game.paused
           ? 0.13 + sim.throttle * 0.24 + sim.burst * 3
           : 0;
-    const view = [w, h, p.id, sim.map, yaw, zoom, elevation].join(",");
+    const view = play
+      ? ""
+      : [w, h, p.id, sim.map, yaw, zoom, elevation].join(",");
     if (!play && view === previewKey) {
       frame = requestAnimationFrame(tick);
       return;
     }
-    previewKey = play ? "" : view;
+    previewKey = view;
     const scale = Math.max(p.l, p.w);
     if (!play) {
       sim.pos.set(0, height(sim.map, 0, 0) + 2.7 * p.r + 0.055, 0);
