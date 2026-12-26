@@ -1,3 +1,4 @@
+import { AirContact, airMass } from "../src/midair";
 import { test } from "node:test";
 import * as T from "three";
 import assert from "node:assert/strict";
@@ -1061,4 +1062,96 @@ test("effect uploads follow active particles and stop on reset", () => {
   s.drawFx();
   assert.deepEqual(versions(), previous);
   assert.equal(s.rubble.count, 0);
+});
+
+test("A380 side strike folds the 737 before separating sections, with repeatable secondary impacts", () => {
+  const s = fresh();
+  function run() {
+    s.step([], 0, 0, { event: "Midair Collision", aircraftId: 3, seed: 37000 });
+    const e = s.encounter!;
+    advance(s, 252);
+    const core = s.parts[0];
+    assert(e.contacts && !e.embedded && !core.loose);
+    assert(core.hp < 1 && core.skin !== core.intact);
+    assert(e.aircraft.parts[1].loose);
+    const first = s.vel.clone();
+    advance(s, 17);
+    assert(s.parts.some((q) => q.loose) && !core.loose);
+    advance(s, 31);
+    assert(core.loose && e.aircraft.parts.filter((q) => q.loose).length > 1);
+    assert(e.contacts.secondary > 0);
+    const pieces = s.parts.filter((q) => q.loose && q.mesh.visible);
+    assert(
+      pieces.length > 1 &&
+        pieces.some((q) => q.spin.distanceTo(pieces[0].spin) > 0.1),
+    );
+    return [
+      first.toArray(),
+      e.contacts.secondary,
+      ...pieces.map((q) => q.mesh.position.toArray()),
+    ];
+  }
+  try {
+    const state = run();
+    s.reset();
+    assert(s.parts.every((q) => q.skin === q.intact));
+    assert.deepEqual(run(), state);
+  } finally {
+    s.dispose();
+  }
+});
+
+test("747 wingtip strike leaves A380 controllable with localized damage", () => {
+  const s = new Sim(fleet[3], 0, airport);
+  try {
+    s.step([], 0, 0, { event: "Midair Collision", aircraftId: 2, seed: 81000 });
+    advance(s, 300);
+    assert.equal(s.encounter?.strike.part.kind, "wing");
+    assert(s.parts.filter((q) => q.loose).length === 1);
+    assert(s.parts.slice(0, 5).every((q) => !q.loose));
+    assert(!s.controlsLost && s.pos.y > 50 && s.impactSpin.length() > 0);
+    const pitch = s.pitch;
+    advance(s, 20, ["arrowdown"]);
+    assert(s.pitch > pitch);
+  } finally {
+    s.dispose();
+  }
+});
+
+test("opposing impulses conserve momentum, with less damage at shallow angles and low speeds", () => {
+  const a = fresh(),
+    b = new Sim(fleet[3], 0, airport);
+  function strike(speed: number, angle: number) {
+    a.reset();
+    b.reset();
+    a.vel.setScalar(0);
+    b.vel.set(-speed * Math.cos(angle), 0, speed * Math.sin(angle));
+    const before = b.vel.clone();
+    new AirContact(
+      a,
+      b,
+      a.parts[0],
+      a.pos.clone().add(new T.Vector3(2, 0, 3)),
+      new T.Vector3(1, 0, 0),
+    );
+    const recoil = b.vel.clone().sub(before);
+    assert(a.vel.length() > recoil.length());
+    assert(
+      a.vel
+        .clone()
+        .multiplyScalar(airMass(a.p))
+        .addScaledVector(recoil, airMass(b.p))
+        .length() < 1e-8,
+    );
+    assert(a.impactSpin.length() > 0);
+    return 1 - a.parts[0].hp;
+  }
+  try {
+    const direct = strike(50, 0);
+    assert(direct > strike(20, 0));
+    assert(direct > strike(50, 1.3));
+  } finally {
+    a.dispose();
+    b.dispose();
+  }
 });

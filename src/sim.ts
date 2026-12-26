@@ -1,5 +1,5 @@
 import { Cabin } from "./cabin";
-import { intercept } from "./midair";
+import { AirContact, intercept } from "./midair";
 import { mission } from "./history";
 import { activate, configure } from "./recovery";
 import { fractureGeometry } from "./fracture";
@@ -45,6 +45,7 @@ type Encounter = {
   started: number;
   range: number;
   contactTime?: number;
+  contacts?: AirContact;
 };
 const up = new V(0, 1, 0);
 export const dt = 1 / 90;
@@ -88,6 +89,8 @@ export class Sim {
   failed = new Set<Part>();
   windshearStarted = 0;
   encounter?: Encounter;
+  impactSpin = new V();
+  drift = 0;
   cabin?: Cabin;
   private addCabin() {
     this.cabin = new Cabin(this.p, this.parts);
@@ -257,6 +260,7 @@ export class Sim {
     }
     if (contactTime !== undefined && !e.embedded) {
       aircraft.step([]);
+      if (this.time - contactTime < 5) e.contacts?.step();
       return;
     }
     if (
@@ -313,10 +317,12 @@ export class Sim {
     }
     const holes = tear(part, 0, () => this.rand(), 0, { pos, normal, radius });
     this.impact = this.time;
-    part.hp = Math.max(
-      0.08,
-      part.hp - power * (plate && e.embedded ? 0.001 : 0.006),
-    );
+    const dynamic = aircraft.p.l >= 35 || aircraft.p.w >= 35;
+    if (!dynamic)
+      part.hp = Math.max(
+        0.08,
+        part.hp - power * (plate && e.embedded ? 0.001 : 0.006),
+      );
     const chips = Array.from({ length: 32 }, (_, i) => {
       const hole = holes[i % holes.length];
       return { ...hole, radius: radius * (0.045 + this.rand() * 0.19) };
@@ -333,6 +339,15 @@ export class Sim {
     );
     this.emit(contact, "spark", 24, 18);
     this.emit(contact, "fire", 9, 8);
+    if (dynamic) {
+      e.embedded = false;
+      const angles = new T.Euler().setFromQuaternion(rotation, "YXZ");
+      aircraft.pitch = angles.x;
+      aircraft.yaw = angles.y;
+      aircraft.roll = angles.z;
+      e.contacts = new AirContact(this, aircraft, part, contact, outward);
+      return;
+    }
     this.cabin?.impulse(part, pos, normal, radius, power);
     this.vel.addScaledVector(direction, -power * Math.min(0.16, size * 0.14));
     if (!e.embedded && this.parts.indexOf(part) > 4)
@@ -355,6 +370,85 @@ export class Sim {
       aircraft.roll = angles.z;
       aircraft.hit(nose, Math.max(70, power), false, direction);
     }
+  }
+  // Local plastic fold around the strike. Keep torn triangles, paint and
+  // fracture attributes, and never edit the reset geometry in place.
+  crush(q: Part, point: T.Vector3, dv: T.Vector3, damage: number) {
+    const inverse = q.mesh.quaternion.clone().invert();
+    const local = point.clone().sub(q.mesh.position).applyQuaternion(inverse);
+    const inward = dv.clone().normalize().applyQuaternion(inverse);
+    const radius = Math.max(q.radius * 2.6, this.p.r);
+    const depth = Math.min(1, damage) * radius * 0.38;
+    if (damage < 0.025) return;
+    if (q.mesh.geometry !== q.skin) q.mesh.geometry.dispose();
+    if (q.skin === q.intact) q.skin = q.intact.clone();
+    q.mesh.geometry = q.skin;
+    q.fractureMask = 0;
+    this.fractureDirty = true;
+    const vertices = q.skin.attributes.position;
+    const v = new V();
+    const fuselage = ["core", "hull", "nose", "tail"].includes(q.kind);
+    const bounds = q.intact.boundingBox!;
+    for (let i = 0; i < vertices.count; i++) {
+      v.fromBufferAttribute(vertices, i);
+      const d = v.distanceTo(local) / radius;
+      // Bend the cross-section around the strike, tapering to zero at
+      // both seams so an intact joint never opens a visible gap.
+      const u = (v.z - bounds.min.z) / q.size.z;
+      const bend = fuselage
+        ? (0.42 * Math.sin(Math.PI * u)) / (1 + ((v.z - local.z) / radius) ** 2)
+        : 0;
+      const fold =
+        bend + Math.max(0, 1 - d / 1.6) ** 2 * (1 + 0.22 * Math.sin(19 * d));
+      v.addScaledVector(inward, depth * fold);
+      vertices.setXYZ(i, v.x, v.y, v.z);
+    }
+    vertices.needsUpdate = true;
+    q.skin.computeBoundingSphere();
+    q.skin.computeBoundingBox();
+    this.cabin?.impulse(
+      q,
+      local,
+      inward.clone().negate(),
+      radius * 0.4,
+      Math.min(95, damage * 66),
+    );
+    this.emit(point, "spark", Math.min(16, Math.ceil(damage * 12)), 14);
+    q.hp -=
+      damage / (q.kind === "core" ? 2.15 : q.kind === "hull" ? 1.15 : 0.85);
+    if (q.hp > 0) return;
+    this.impact ||= this.time || dt;
+    if (q.kind === "engine" || q.kind === "core") q.heat = 2;
+    // A severed load path releases its dependents with inherited velocity.
+    // Avoid the runway detach response, which brakes pieces against the ground.
+    const release = (part: Part, fraction: number) => {
+      if (part.loose) return;
+      part.loose = true;
+      part.hp = 0;
+      part.cohesion = 0.86;
+      if (part.kind === "core") this.crashStart = this.fragments.pieces.length;
+      if (part.kind === "nose") this.brake = false;
+      const arm = part.mesh.position.clone().sub(this.pos);
+      const omega = this.impactSpin
+        .clone()
+        .applyQuaternion(part.mesh.quaternion);
+      part.vel
+        .copy(this.vel)
+        .add(omega.cross(arm))
+        .addScaledVector(dv, fraction);
+      part.spin.copy(this.impactSpin).add(
+        point
+          .clone()
+          .sub(part.mesh.position)
+          .cross(dv)
+          .applyQuaternion(inverse)
+          .multiplyScalar((4 * fraction) / part.size.lengthSq())
+          .clampLength(0, 5),
+      );
+      for (const child of this.parts)
+        if (this.parts[child.parent] === part) release(child, fraction * 0.42);
+    };
+    release(q, 0.85);
   }
   private clearEncounter() {
     this.cabin?.dispose();
@@ -512,6 +606,8 @@ export class Sim {
     this.vel.set(0, 0, -this.p.stall * 1.72);
     this.events.clear();
     this.failed.clear();
+    this.impactSpin.setScalar(0);
+    this.drift = 0;
     this.assemblies.clear();
     this.carried.clear();
     this.fractureDirty = false;
@@ -971,6 +1067,19 @@ export class Sim {
     const rot = new T.Quaternion().setFromEuler(
       new T.Euler(this.pitch, this.yaw, this.roll, "YXZ"),
     );
+    if (this.drift > 0) {
+      rot.multiply(
+        new T.Quaternion().setFromAxisAngle(
+          this.impactSpin.clone().normalize(),
+          this.impactSpin.length() * dt,
+        ),
+      );
+      const angles = new T.Euler().setFromQuaternion(rot, "YXZ");
+      this.pitch = angles.x;
+      this.roll = angles.z;
+      this.yaw = angles.y;
+      this.impactSpin.multiplyScalar(1 - 1.6 * dt);
+    }
     if (this.events.has("Fuel leak") && this.fuel > 0) {
       this.fuel = Math.max(0, this.fuel - 0.075 * dt);
       if (this.rand() < 0.4)
@@ -1014,8 +1123,15 @@ export class Sim {
             shear * 9 -
             (this.belly ? 6.8 + speed * 0.038 : this.ground ? 1.2 : 0)),
     );
-    this.vel.x = -Math.sin(this.yaw) * next;
-    this.vel.z = -Math.cos(this.yaw) * next;
+    if (this.drift > 0) {
+      const align = dt * (1 + 5 * (1 - this.drift));
+      this.vel.x += (-Math.sin(this.yaw) * next - this.vel.x) * align;
+      this.vel.z += (-Math.cos(this.yaw) * next - this.vel.z) * align;
+      this.drift = Math.max(0, this.drift - dt / 2);
+    } else {
+      this.vel.x = -Math.sin(this.yaw) * next;
+      this.vel.z = -Math.cos(this.yaw) * next;
+    }
     const lift =
       (clamp((speed / vs) ** 2, 0, 1) * Math.cos(this.roll) * wings.length) / 6;
     this.vel.y +=
