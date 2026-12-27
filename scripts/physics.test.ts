@@ -2,14 +2,58 @@ import { AirContact, airMass } from "../src/midair";
 import { test } from "node:test";
 import * as T from "three";
 import assert from "node:assert/strict";
-import { Sim, emergencies, type EmergencyAction } from "../src/sim";
+import { Sim as FlightSim, emergencies, type EmergencyAction } from "../src/sim";
 import { terrainWarning } from "../src/terrain-warning";
 import { fleet } from "../src/fleet";
 import { world, height } from "../src/world";
 import { structureContact } from "../src/structure-contact";
 import { houseContact } from "../src/village";
 import { groundCorrection } from "../src/ground-contact";
+// Existing flight and crash scenarios start in the air deliberately.
+class Sim extends FlightSim {
+  override reset() {
+    super.reset();
+    if (this.map === 0) {
+      this.pos.set(0, 90, 0);
+      this.vel.set(0, 0, -this.p.stall * 1.72);
+      this.throttle = 0.66;
+      this.gear = false;
+      this.gearProgress = 0;
+      this.ground = false;
+      for (const part of this.parts) {
+        part.mesh.position.copy(part.home).add(this.pos);
+        if (part.kind === "gear") part.mesh.visible = false;
+      }
+    }
+  }
+}
 const airport = world(0);
+test("airport starts and resets stationary with gear down; powered rotors stop on failure", () => {
+  for (const id of [0, 2, 13, 17, 21]) {
+    const s = new FlightSim(fleet[id], 0, airport);
+    assert.equal(s.pos.z, 1900);
+    assert.equal(s.vel.length(), 0);
+    assert.equal(s.throttle, 0);
+    assert(s.ground && s.supportingGear);
+    for (let i = 0; i < 60; i++) s.step([]);
+    assert(s.vel.length() < 0.001, fleet[id].name);
+    const rotors = s.parts.filter(q => q.rotor);
+    assert.equal(rotors.length, fleet[id].n);
+    s.step(["w"]);
+    s.step([]);
+    assert(rotors.every(q => q.rotor!.rotation.z > 0));
+    s.trigger("Engine failure");
+    const failed = rotors.find(q => s.failed.has(q))!;
+    const angle = failed.rotor!.rotation.z;
+    s.step([]);
+    assert.equal(failed.rotor!.rotation.z, angle);
+    s.reset();
+    assert.equal(s.vel.length(), 0);
+    assert.equal(s.pos.z, 1900);
+    assert(s.supportingGear && s.throttle === 0);
+    s.dispose();
+  }
+});
 const fresh = () => new Sim(fleet[0], 0, airport);
 function advance(s: Sim, n: number, keys: string[] = []) {
   for (let i = 0; i < n; i++) s.step(keys);

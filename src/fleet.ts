@@ -208,6 +208,7 @@ export function model(p: Plane, livery?: Case) {
     spin: T.Vector3;
     loose: boolean;
     heat: number;
+    rotor?: T.Mesh;
   }[];
   let group = new T.Group();
   function finish(
@@ -216,6 +217,7 @@ export function model(p: Plane, livery?: Case) {
     side = 0,
     fractureNeighbors: readonly number[] = [],
     enginePivot?: number[],
+    rotor?: T.Mesh,
   ) {
     // Trijets share the transport layout, with an extra tail engine before the gear.
     const slot = parts.length;
@@ -238,6 +240,10 @@ export function model(p: Plane, livery?: Case) {
     const size = mesh.geometry.boundingBox!.getSize(new V());
     mesh.geometry.translate(-x, -y, -z);
     mesh.position.copy(home);
+    if (rotor) {
+      rotor.position.sub(home);
+      mesh.add(rotor);
+    }
     if (livery && parts.length === 2)
       markings(livery, false, mesh, (u, v, side) =>
         skin(side * (1.31 - 0.44 * v), -0.316 + 0.182 * u, 0.016),
@@ -260,6 +266,7 @@ export function model(p: Plane, livery?: Case) {
       spin: new V(),
       loose: false,
       heat: 0,
+      rotor,
     });
     group = new T.Group();
     return parts.length - 1;
@@ -1107,6 +1114,15 @@ export function model(p: Plane, livery?: Case) {
       const mountNeighbors =
         !centerline && !jet && !prop && !delta && !rear ? [-1, parent] : [];
       const { put, tube } = tools();
+      let rotor: T.Mesh | undefined;
+      function makeRotor(start: number, cx: number, cy: number) {
+        const blades = new T.Group();
+        for (const child of group.children.slice(start)) blades.add(child);
+        const result = batch(blades, true);
+        result.geometry.translate(-cx, -cy, 0);
+        result.position.set(cx, cy, 0);
+        return result;
+      }
       function nacelle(
         profile: [number, number][],
         color: number,
@@ -1232,6 +1248,7 @@ export function model(p: Plane, livery?: Case) {
           small ? metal : 0x7b878d,
           "alloy",
         );
+        const bladeStart = group.children.length;
         for (let j = 0; j < blades; j++) {
           const theta = ((j + 0.23) * Math.PI * 2) / blades;
           const blade = (u: number, v: number) => {
@@ -1265,6 +1282,7 @@ export function model(p: Plane, livery?: Case) {
             );
           }
         }
+        rotor = makeRotor(bladeStart, x, y);
       } else if (delta) {
         const duct = (u: number, v: number, inner = false) => {
           const theta = u * 2 * Math.PI;
@@ -1487,6 +1505,7 @@ export function model(p: Plane, livery?: Case) {
           36,
           "lining",
         );
+        const bladeStart = group.children.length;
         for (let j = 0; j < 22; j++) {
           const theta = (Math.PI * 2 * j) / 22;
           const blade = (u: number, v: number) => {
@@ -1507,6 +1526,7 @@ export function model(p: Plane, livery?: Case) {
             "steel",
           );
         }
+        rotor = makeRotor(bladeStart, x, y);
         nacelle(
           [
             [0.013, -1.02],
@@ -1534,6 +1554,7 @@ export function model(p: Plane, livery?: Case) {
         centerline ? 0 : s,
         mountNeighbors,
         n === 3 ? [x, y, z, a] : undefined,
+        rotor,
       );
     }
   }
