@@ -1,4 +1,11 @@
 import type { Case } from "./history";
+import {
+  attachLayer,
+  makeLayer,
+  type Livery,
+  type LiveryLayer,
+  type PaintLayer,
+} from "./livery";
 import { markings } from "./markings";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -150,7 +157,43 @@ export function builder(group: T.Group) {
   }
   return { box, tube, put };
 }
-export function model(p: Plane, livery?: Case) {
+const factoryPaint = [
+  [0xe8edf1, 0x234480, 0xbc843d],
+  [0xe5eeed, 0x236560, 0x8fc3ac],
+  [0xf0eee7, 0x8b302b, 0xcca150],
+  [0xebedf3, 0x263d70, 0x76a2c1],
+  [0xe9edf2, 0x24617f, 0x538fb9],
+  [0xeae6ec, 0x584568, 0xa088a6],
+  [0xe6eeef, 0x1f706d, 0x6bb5a8],
+  [0xf0eee9, 0x263e67, 0xa82e37],
+  [0x848b90, 0x626b71, 0x424b50],
+  [0x9ba1a7, 0x707c86, 0x505861],
+  [0x828d97, 0x65737d, 0x444e57],
+  [0x9fa7a7, 0x666e73, 0x434e57],
+  [0x8c9287, 0x666f62, 0x4d554c],
+  [0x838a7c, 0x656c63, 0x434d4b],
+  [0x8b959f, 0x69757f, 0x515c5f],
+  [0xe6eced, 0x2f68a4, 0xc7a843],
+  [0xece9e2, 0x875b34, 0xc69553],
+  [0xeee9db, 0x7b3335, 0xc2a26a],
+  [0xf1eee5, 0x3f665c, 0x9aac8b],
+  [0xf4f1e8, 0x253848, 0x9f885e],
+  [0xe7edf1, 0x283e64, 0x9babb7],
+  [0xece6d9, 0x563d37, 0xb48b59],
+  [0xf3f4ef, 0x164b89, 0xef7338],
+  [0xf5f2ee, 0x462569, 0xf18c2f],
+  [0xf1ede6, 0x007e85, 0xd6ad62],
+  [0xeceff2, 0xa52b38, 0x243865],
+];
+
+export function factoryLivery(id: number): Livery {
+  const [base, primary, accent] = factoryPaint[id].map(
+    (color) => `#${color.toString(16).padStart(6, "0")}`,
+  );
+  return { base, primary, accent, pattern: "Factory", strokes: [] };
+}
+
+export function model(p: Plane, livery?: Case, custom?: Livery) {
   const { l, w, r, n, id, sweep } = p,
     jet = p.type === "Military" && id !== 12,
     prop = [13, 17, 18, 21].includes(id),
@@ -160,34 +203,18 @@ export function model(p: Plane, livery?: Case) {
     delta = id === 7;
   const [white, blue, accent] =
     livery?.paint ??
-    [
-      [0xe8edf1, 0x234480, 0xbc843d],
-      [0xe5eeed, 0x236560, 0x8fc3ac],
-      [0xf0eee7, 0x8b302b, 0xcca150],
-      [0xebedf3, 0x263d70, 0x76a2c1],
-      [0xe9edf2, 0x24617f, 0x538fb9],
-      [0xeae6ec, 0x584568, 0xa088a6],
-      [0xe6eeef, 0x1f706d, 0x6bb5a8],
-      [0xf0eee9, 0x263e67, 0xa82e37],
-      [0x848b90, 0x626b71, 0x424b50],
-      [0x9ba1a7, 0x707c86, 0x505861],
-      [0x828d97, 0x65737d, 0x444e57],
-      [0x9fa7a7, 0x666e73, 0x434e57],
-      [0x8c9287, 0x666f62, 0x4d554c],
-      [0x838a7c, 0x656c63, 0x434d4b],
-      [0x8b959f, 0x69757f, 0x515c5f],
-      [0xe6eced, 0x2f68a4, 0xc7a843],
-      [0xece9e2, 0x875b34, 0xc69553],
-      [0xeee9db, 0x7b3335, 0xc2a26a],
-      [0xf1eee5, 0x3f665c, 0x9aac8b],
-      [0xf4f1e8, 0x253848, 0x9f885e],
-      [0xe7edf1, 0x283e64, 0x9babb7],
-      [0xece6d9, 0x563d37, 0xb48b59],
-      [0xf3f4ef, 0x164b89, 0xef7338],
-      [0xf5f2ee, 0x462569, 0xf18c2f],
-      [0xf1ede6, 0x007e85, 0xd6ad62],
-      [0xeceff2, 0xa52b38, 0x243865],
-    ][id];
+    (custom
+      ? [custom.base, custom.primary, custom.accent].map((color) =>
+          parseInt(color.slice(1), 16),
+        )
+      : factoryPaint[id]);
+  const layers = new Map<PaintLayer, LiveryLayer>();
+  function layer(key: PaintLayer) {
+    if (!custom || livery) return;
+    const entry = layers.get(key) ?? makeLayer(custom, key);
+    if (entry) layers.set(key, entry);
+    return entry;
+  }
   const dark = 0x182c3a,
     metal = 0x98a4aa;
   const parts = [] as {
@@ -518,7 +545,7 @@ export function model(p: Plane, livery?: Case) {
 
       if (!jet && id !== 12) {
         const militaryCargo = id === 13 || id === 14;
-        if (!militaryCargo) {
+        if (!militaryCargo && (!custom || custom.pattern === "Factory")) {
           const width = small || id === 21 ? 0.3 : delta ? 0.081 : 0.52;
           const end = small ? 0.35 : 0.43;
           panel(
@@ -663,12 +690,19 @@ export function model(p: Plane, livery?: Case) {
           side,
         );
     }
-    finish(
+    const body = finish(
       i === 0 ? "core" : i === 1 ? "nose" : i === 4 ? "tail" : "hull",
       [-1, 2, 0, 0, 3][i],
       0,
       neighbors,
     );
+    const paint = layer("body");
+    if (paint) {
+      attachLayer(paint, parts[body].mesh, shellGeometry, 56, rows, (u, v) => [
+        0.5 + T.MathUtils.lerp(a, b, v),
+        u,
+      ]);
+    }
   }
   type Station = [
     x: number,
@@ -752,10 +786,8 @@ export function model(p: Plane, livery?: Case) {
       return geometry;
     }
     const span = (v: number) => T.MathUtils.lerp(from, to, v);
-    put(
-      skinGeometry((u) => u * Math.PI * 2, span, 40),
-      color,
-    );
+    const shell = skinGeometry((u) => u * Math.PI * 2, span, 40);
+    put(shell, color);
     for (const [end, f] of [from, to].entries()) {
       const [x, y, z] = station(f);
       const center = new V(x, y, z);
@@ -817,6 +849,7 @@ export function model(p: Plane, livery?: Case) {
         0,
         "matte",
       );
+    return shell;
   }
   const wy = high ? 0.7 * r : jet ? 0 : -0.55 * r;
   const pos = (f: number) =>
@@ -852,7 +885,7 @@ export function model(p: Plane, livery?: Case) {
     };
     for (let j = 0; j < 3; j++) {
       const neighbors = [parent, j < 2 ? parts.length + 1 : -1];
-      foil(
+      const wingSkin = foil(
         wing,
         j / 3,
         (j + 1) / 3,
@@ -954,11 +987,17 @@ export function model(p: Plane, livery?: Case) {
         track.scale.set(r * 0.14, r * 0.15, chord(f) * 0.26);
       }
       parent = finish("wing", parent, s, neighbors);
+      const paint = layer(`wing:${s}`);
+      if (paint)
+        attachLayer(paint, parts[parent].mesh, wingSkin, 40, 14, (u, v) => [
+          u,
+          (j + v) / 3,
+        ]);
     }
     const twin = [9, 10, 11, 12, 15].includes(id);
     const ty = [14, 19, 20, 25].includes(id) ? r * 3.23 : r * 0.39;
     // Concorde's split elevons share the original stabilizer damage slots.
-    foil(
+    const stabilizerSkin = foil(
       (f) =>
         delta
           ? [
@@ -983,7 +1022,17 @@ export function model(p: Plane, livery?: Case) {
       [[0.71, 0.97, 0xa9b3b8]],
       [4],
     );
-    finish("stabilizer", 4, s, [4]);
+    const stabilizer = finish("stabilizer", 4, s, [4]);
+    const stabilizerPaint = layer(`stabilizer:${s}`);
+    if (stabilizerPaint)
+      attachLayer(
+        stabilizerPaint,
+        parts[stabilizer].mesh,
+        stabilizerSkin,
+        40,
+        14,
+        (u, v) => [u, v],
+      );
     if (s === 1 || twin) {
       const x = twin
         ? s * w * (id === 12 ? 0.18 : id === 10 ? 0.085 : 0.115)
@@ -1006,8 +1055,14 @@ export function model(p: Plane, livery?: Case) {
         l * (n === 3 ? 0.137 - 0.082 * f : 0.178 - 0.123 * f),
         r * (0.25 - 0.191 * f),
       ];
-      foil(fin, 0, 1, blue, s, true, [], [4]);
-      if (!jet && id !== 12 && id !== 13 && id !== 14) {
+      const finSkin = foil(fin, 0, 1, blue, s, true, [], [4]);
+      if (
+        !jet &&
+        id !== 12 &&
+        id !== 13 &&
+        id !== 14 &&
+        (!custom || custom.pattern !== "None")
+      ) {
         for (const face of [-1, 1]) {
           for (const [fraction, color] of [
             [0.28, accent],
@@ -1033,6 +1088,12 @@ export function model(p: Plane, livery?: Case) {
         }
       }
       const index = finish("fin", 4, s, [4]);
+      const finPaint = layer(`fin:${s}`);
+      if (finPaint)
+        attachLayer(finPaint, parts[index].mesh, finSkin, 40, 14, (u, v) => [
+          u,
+          v,
+        ]);
       if (livery)
         markings(livery, true, parts[index].mesh, (u, v, face) => {
           const [x, y, z, c, thickness] = fin(0.09 + 0.88 * v);

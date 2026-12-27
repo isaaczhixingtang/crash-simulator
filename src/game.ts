@@ -1,8 +1,15 @@
+import {
+  saveLivery,
+  type Livery,
+  type LiveryLayer,
+  type Segment,
+  type Stroke,
+} from "./livery";
 import { mission, type Case } from "./history";
 import { direct, duration, advance } from "./reconstruction";
 import { recoveryResult } from "./recovery";
 import * as T from "three";
-import { fleet } from "./fleet";
+import { factoryLivery, fleet } from "./fleet";
 import { height, sky, world } from "./world";
 import { Sim, dt, clamp, type EmergencyAction } from "./sim";
 import { dispose } from "./dispose";
@@ -38,6 +45,8 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
   const movement = new Set<string>();
   const direction = new T.Vector3();
   let detached = false;
+  let brushColor = "#e13b45",
+    brushSize = 0.05;
   camera.rotation.order = "YXZ";
   type Input = [string[], number, number, EmergencyAction?];
   const pending: EmergencyAction[] = [];
@@ -49,6 +58,27 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
   const game = {
     get sim() {
       return sim;
+    },
+    painting: false,
+    zoomLivery(delta: number) {
+      zoom = clamp(zoom + delta, 0.49, 2.6);
+    },
+    liverySaveFailed: false,
+    togglePainting(enabled: boolean) {
+      finishStroke();
+      game.painting = enabled;
+      if (enabled && !sim.livery)
+        replaceAircraft(sim.p.id, sim.map, factoryLivery(sim.p.id));
+    },
+    customizeLivery(value: Livery | undefined) {
+      finishStroke();
+      game.liverySaveFailed = !saveLivery(sim.p.id, value);
+      replaceAircraft(sim.p.id, sim.map, value ?? null);
+      update();
+    },
+    setBrush(color: string, size: number) {
+      brushColor = color;
+      brushSize = size;
     },
     catalog: false,
     film: -1,
@@ -124,16 +154,10 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       update();
     },
     select(id: number, map: number) {
-      const env = sim.map === map ? sim.env : world(map);
-      if (env !== sim.env) {
-        scene.remove(sim.env.root);
-        dispose(sim.env.root);
-        scene.add(env.root);
-      }
-      scene.remove(sim.root);
-      sim.dispose();
-      sim = new Sim(fleet[id], map, env);
-      scene.add(sim.root);
+      finishStroke();
+      game.painting = false;
+      game.liverySaveFailed = false;
+      replaceAircraft(id, map);
       yaw = 0;
       zoom = 1;
       elevation = 0.125;
@@ -141,6 +165,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     },
     start(play = true, replay = false) {
       if (replay && (!history.length || mission(sim.map))) return;
+      game.togglePainting(false);
       game.film = -1;
       game.result = "";
       game.catalog = false;
@@ -256,7 +281,21 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     if (!["g", "f"].includes(e.key.toLowerCase()))
       keys.delete(e.key.toLowerCase());
   }
+  function replaceAircraft(id: number, map: number, livery?: Livery | null) {
+    const env = sim.map === map ? sim.env : world(map);
+    if (env !== sim.env) {
+      scene.remove(sim.env.root);
+      dispose(sim.env.root);
+      scene.add(env.root);
+    }
+    scene.remove(sim.root);
+    sim.dispose();
+    sim = new Sim(fleet[id], map, env, livery);
+    scene.add(sim.root);
+    previewKey = "";
+  }
   function blur() {
+    finishStroke();
     keys.clear();
     movement.clear();
     drag = false;
@@ -265,16 +304,85 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
   window.addEventListener("keydown", keyDown);
   window.addEventListener("keyup", keyUp);
   window.addEventListener("blur", blur);
+  let stroke: Stroke | undefined;
+  let segment: Segment | undefined;
+  let pointer: number | undefined;
+  const ray = new T.Raycaster();
+  const ndc = new T.Vector2();
+  function finishStroke() {
+    if (stroke && sim.livery) {
+      game.liverySaveFailed = !saveLivery(sim.p.id, sim.livery);
+      update();
+    }
+    stroke = segment = undefined;
+  }
+  function paint(e: PointerEvent) {
+    const value = sim.livery;
+    if (!value) return;
+    const rect = canvas.getBoundingClientRect();
+    ndc.set(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      1 - ((e.clientY - rect.top) / rect.height) * 2,
+    );
+    ray.setFromCamera(ndc, camera);
+    const hits = ray.intersectObject(sim.root, true);
+    const first = hits[0];
+    const hit =
+      first &&
+      hits.find(
+        (candidate) =>
+          candidate.distance <= first.distance + 0.00001 &&
+          candidate.object.userData.paintLayer,
+      );
+    if (!hit?.uv) {
+      segment = undefined;
+      return;
+    }
+    const layer = hit.object.userData.paintLayer as LiveryLayer;
+    const x = clamp(hit.uv.x, 0, 1),
+      y = clamp(hit.uv.y, 0, 1);
+    if (!stroke) {
+      stroke = { color: brushColor, size: brushSize, segments: [] };
+      value.strokes.push(stroke);
+    }
+    const previous = segment?.points.at(-1);
+    if (
+      !segment ||
+      segment.layer !== layer.layer ||
+      (previous &&
+        (Math.abs(previous[0] - x) > 0.5 || Math.abs(previous[1] - y) > 0.5))
+    ) {
+      segment = { layer: layer.layer, points: [] };
+      stroke.segments.push(segment);
+    }
+    segment.points.push([x, y]);
+    layer.redraw();
+    previewKey = "";
+  }
   canvas.onpointerdown = (e) => {
+    if (e.button !== 0 || pointer !== undefined) return;
     canvas.setPointerCapture(e.pointerId);
+    pointer = e.pointerId;
     drag = true;
     lastX = e.clientX;
     lastY = e.clientY;
+    if (game.painting && !game.playing) paint(e);
   };
-  canvas.onpointerup = canvas.onpointercancel = () => {
-    drag = false;
-  };
+  canvas.onpointerup =
+    canvas.onpointercancel =
+    canvas.onlostpointercapture =
+      (e) => {
+        if (e.pointerId !== pointer) return;
+        pointer = undefined;
+        drag = false;
+        finishStroke();
+      };
   canvas.onpointermove = (e) => {
+    if (drag && e.pointerId !== pointer) return;
+    if (drag && game.painting && !game.playing) {
+      paint(e);
+      return;
+    }
     if (game.exploring && !game.paused) {
       if (!drag) return;
       detached = true;
@@ -576,6 +684,13 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     flash.intensity = sim.burst * 7800;
     sim.drawFx();
     sim.env.updateTraffic?.(sim.time);
+    if (sim.livery) {
+      // A skin decal cannot follow torn or deformed geometry.
+      for (const part of sim.parts)
+        for (const child of part.mesh.children)
+          if (child.userData.paintLayer)
+            child.visible = part.mesh.geometry === part.intact;
+    }
     renderer.render(scene, camera);
     if (play && now - lastUpdate > 80) {
       lastUpdate = now;

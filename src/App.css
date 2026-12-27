@@ -672,5 +672,114 @@ button:disabled {
   background: #263c50;
   border: 1px solid #59738a;
   border-radius: 4px;
-  font: 600 12px Inter, sans-serif;
+  font:
+    600 12px Inter,
+    sans-serif;
+}
+.livery-panel {
+  position: absolute;
+  top: calc(var(--bar) + 16px);
+  right: var(--pad);
+  width: min(312px, 41vw);
+  max-height: calc(100% - var(--bar) - var(--dock) - 26px);
+  overflow: auto;
+  padding: 16px;
+  color: #edf6fa;
+  background: #0e1826;
+  border: 1px solid #385267;
+  border-radius: 12px;
+  box-shadow: 0 12px 40px #0007;
+}
+.livery-heading,
+.livery-view {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.livery-heading h2 {
+  margin: 0;
+  font-size: 29px;
+}
+.livery-panel p {
+  color: #adbdca;
+  font-size: 12px;
+  line-height: 1.4;
+  margin: 0;
+}
+.livery-fields {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.livery-panel label {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  color: #c4d2dc;
+  font-size: 12px;
+}
+.livery-panel select,
+.livery-panel input[type="color"] {
+  width: 100%;
+  height: 31px;
+  color: white;
+  background: #162b3b;
+  border: 1px solid #476071;
+  border-radius: 5px;
+}
+.livery-panel select {
+  padding-inline: 6px;
+}
+.livery-panel input[type="range"] {
+  width: 100%;
+  height: 31px;
+  margin: 0;
+  accent-color: var(--orange);
+}
+.livery-panel button {
+  justify-content: center;
+  min-height: 31px;
+  padding: 6px 8px;
+  font-size: 11px;
+}
+.livery-panel button.active {
+  background: var(--orange);
+  color: #101a24;
+}
+.livery-view {
+  margin-top: 10px;
+}
+.livery-view p,
+.livery-actions button {
+  flex: 1;
+}
+.livery-actions {
+  align-items: stretch;
+}
+.livery-panel [role="status"] {
+  margin-top: 8px;
+}
+canvas.painting {
+  cursor: crosshair;
+}
+.editing-livery .hint {
+  display: none;
+}
+@media (max-width: 760px) {
+  .editing-livery {
+    --dock: min(285px, 43dvh);
+  }
+  .editing-livery footer {
+    display: none;
+  }
+  .livery-panel {
+    inset: auto 0 0;
+    width: 100%;
+    max-height: var(--dock);
+    border-radius: 12px 12px 0 0;
+  }
 }

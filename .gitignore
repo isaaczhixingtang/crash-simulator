@@ -1,5 +1,7 @@
 .worktrees
-.alpha-bro
+!.alpha-bro/
+.alpha-bro/*
+!.alpha-bro/preview.json
 .raft
 # Logs
 logs

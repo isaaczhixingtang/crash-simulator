@@ -1,3 +1,4 @@
+import { patterns, presets, type Pattern } from "./livery";
 import { Trailer } from "./Trailer";
 import { HistoryMode } from "./HistoryMode";
 import { History } from "lucide-react";
@@ -28,7 +29,7 @@ import {
   PlaneTakeoff,
   MapPin,
 } from "lucide-react";
-import { fleet } from "./fleet";
+import { factoryLivery, fleet } from "./fleet";
 import { maps, height } from "./world";
 import { engine } from "./game";
 import { emergencies, type Emergency } from "./sim";
@@ -99,7 +100,10 @@ function App() {
   const [, refresh] = useReducer((x) => x + 1, 0),
     [modal, show] = useState(""),
     [filter, setFilter] = useState("All"),
-    [incomingFilter, setIncomingFilter] = useState("All");
+    [incomingFilter, setIncomingFilter] = useState("All"),
+    [editing, setEditing] = useState(false),
+    [brush, setBrush] = useState("#e13b45"),
+    [brushSize, setBrushSize] = useState(0.05);
   const picker = modal === collisionPicker;
   const aircraftFilter = picker ? incomingFilter : filter;
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -119,6 +123,12 @@ function App() {
     activeEmergencies = [...(s?.events ?? [])].filter(
       (event) => event !== "Midair Collision",
     );
+  const drawing = g?.painting ?? false;
+  const editorOpen = editing && !play && !g?.catalog && !flight;
+  function closeEditor() {
+    g?.togglePainting(false);
+    setEditing(false);
+  }
   function dialog(v: string) {
     show(v);
     g?.pause(!!v);
@@ -133,16 +143,34 @@ function App() {
       if (modal) {
         e.stopImmediatePropagation();
         if (e.key === "Escape") dialog("");
+      } else if (editorOpen && e.key === "Escape") {
+        e.stopImmediatePropagation();
+        closeEditor();
       }
     }
     window.addEventListener("keydown", close, true);
     return () => window.removeEventListener("keydown", close, true);
   });
+  const current = s?.livery ?? factoryLivery(p.id);
+  const selectedPreset = Object.keys(presets).find((name) => {
+    const preset = presets[name];
+    return (
+      preset.base === current.base &&
+      preset.primary === current.primary &&
+      preset.accent === current.accent &&
+      preset.pattern === current.pattern
+    );
+  });
+  const customize = (changes: Partial<typeof current>) =>
+    g?.customizeLivery({ ...current, ...changes });
   const change = (id: number) =>
     g?.select((id + fleet.length) % fleet.length, map);
   return (
-    <main className={play ? "play" : ""}>
-      <canvas ref={canvas} />
+    <main className={play ? "play" : editorOpen ? "editing-livery" : ""}>
+      <canvas
+        ref={canvas}
+        className={editorOpen && drawing ? "painting" : undefined}
+      />
       <header
         style={
           g && (g.film >= 0 || g.result || g.catalog)
@@ -160,7 +188,13 @@ function App() {
         <div className="spacer" />
         {!play && !g?.catalog && <Trailer />}
         {!play && (
-          <button className="primary" onClick={() => g?.browse()}>
+          <button
+            className="primary"
+            onClick={() => {
+              closeEditor();
+              g?.browse();
+            }}
+          >
             <History /> Change History
           </button>
         )}
@@ -255,13 +289,164 @@ function App() {
               >
                 <ChevronRight />
               </button>
+              {!flight && (
+                <button
+                  aria-expanded={editorOpen}
+                  disabled={!g}
+                  onClick={() => setEditing(true)}
+                >
+                  Edit livery
+                </button>
+              )}
               <button onClick={() => dialog("Aircraft fleet")}>
                 <LayoutGrid />
                 Browse aircraft
               </button>
             </div>
           </section>
-          <div className="hint">
+          {editorOpen && (
+            <section className="livery-panel" aria-label="Livery editor">
+              <div className="livery-heading">
+                <h2>Livery studio</h2>
+                <button aria-label="Close livery editor" onClick={closeEditor}>
+                  Done
+                </button>
+              </div>
+              <div className="livery-fields">
+                <label>
+                  Ready-made liveries
+                  <select
+                    value={selectedPreset ?? ""}
+                    onChange={(e) => {
+                      const preset = presets[e.target.value];
+                      if (preset) customize(preset);
+                    }}
+                  >
+                    <option value="">Choose a design…</option>
+                    {Object.keys(presets).map((name) => (
+                      <option key={name}>{name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Pattern
+                  <select
+                    value={current.pattern}
+                    onChange={(e) =>
+                      customize({ pattern: e.target.value as Pattern })
+                    }
+                  >
+                    {patterns.map((pattern) => (
+                      <option key={pattern}>{pattern}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className="livery-fields">
+                {(
+                  [
+                    ["base", "Body"],
+                    ["primary", "Primary"],
+                    ["accent", "Accent"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key}>
+                    {label}
+                    <input
+                      type="color"
+                      value={current[key]}
+                      onChange={(e) => customize({ [key]: e.target.value })}
+                    />
+                  </label>
+                ))}
+              </div>
+              <div className="livery-fields livery-tools">
+                <button
+                  className={drawing ? "active" : ""}
+                  aria-pressed={drawing}
+                  onClick={() => {
+                    g?.togglePainting(!drawing);
+                    refresh();
+                  }}
+                >
+                  Paint on aircraft
+                </button>
+                <label>
+                  Brush color
+                  <input
+                    type="color"
+                    value={brush}
+                    onChange={(e) => {
+                      setBrush(e.target.value);
+                      g?.setBrush(e.target.value, brushSize);
+                    }}
+                  />
+                </label>
+                <label>
+                  Brush size
+                  <input
+                    type="range"
+                    min="0.01"
+                    max="0.15"
+                    step="0.01"
+                    value={brushSize}
+                    onChange={(e) => {
+                      setBrushSize(+e.target.value);
+                      g?.setBrush(brush, +e.target.value);
+                    }}
+                  />
+                </label>
+              </div>
+              <div className="livery-view">
+                <p>
+                  {drawing
+                    ? "Drag to paint. Turn painting off to rotate."
+                    : "Drag to rotate. Scroll or use the zoom buttons."}
+                </p>
+                <button
+                  aria-label="Zoom out"
+                  onClick={() => g?.zoomLivery(0.12)}
+                >
+                  −
+                </button>
+                <button
+                  aria-label="Zoom in"
+                  onClick={() => g?.zoomLivery(-0.12)}
+                >
+                  +
+                </button>
+              </div>
+              <div className="livery-fields livery-actions">
+                <button
+                  disabled={!current.strokes.length}
+                  onClick={() =>
+                    customize({ strokes: current.strokes.slice(0, -1) })
+                  }
+                >
+                  Undo stroke
+                </button>
+                <button
+                  disabled={!current.strokes.length}
+                  onClick={() => customize({ strokes: [] })}
+                >
+                  Clear drawing
+                </button>
+                <button
+                  disabled={!s?.livery}
+                  onClick={() => {
+                    g?.togglePainting(false);
+                    g?.customizeLivery(undefined);
+                  }}
+                >
+                  Reset design
+                </button>
+              </div>
+              {g?.liverySaveFailed && (
+                <p role="status">Changes couldn’t be saved to this browser.</p>
+              )}
+            </section>
+          )}
+          <div className="hint" hidden={editorOpen}>
             <Mouse />
             Drag to rotate <b>·</b> Scroll to zoom
           </div>
@@ -290,7 +475,13 @@ function App() {
                   {name}
                 </button>
               ))}
-              <button className="launch" onClick={() => g?.start()}>
+              <button
+                className="launch"
+                onClick={() => {
+                  closeEditor();
+                  g?.start();
+                }}
+              >
                 Start flight <ArrowRight />
               </button>
             </div>
