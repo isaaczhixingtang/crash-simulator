@@ -1,6 +1,6 @@
 # Impact Flight Simulator
 
-A desktop WebGL 2 game built with React, TypeScript, Vite and Three.js. Choose from 26 aircraft and four environments. Free flight starts airborne. Change History also includes runway starts.
+A desktop WebGL 2 game built with React, TypeScript, Vite and Three.js. Choose from 27 aircraft and four environments. Free flight starts on the runway at the airport and airborne elsewhere. Change History also includes runway starts.
 
 ## Play locally
 
