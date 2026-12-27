@@ -1,0 +1,10 @@
+TRIM RUNAWAY passed | 27 options, selected, replay HUD matched, restart cleared
+HYDRAULIC PRESSURE LOSS passed | 27 options, selected, replay HUD matched, restart cleared
+WING ICING passed | 27 options, selected, replay HUD matched, restart cleared
+CROSSWIND GUST passed | 27 options, selected, replay HUD matched, restart cleared
+THROTTLE STUCK passed | 27 options, selected, replay HUD matched, restart cleared
+FLAPS JAMMED passed | 27 options, selected, replay HUD matched, restart cleared
+AIRSPEED INDICATOR FAILURE passed | 27 options, selected, replay HUD matched, restart cleared
+COMPRESSOR SURGE passed | 27 options, selected, replay HUD matched, restart cleared
+BRAKE FAILURE passed | 27 options, selected, replay HUD matched, restart cleared
+MAIN TIRE BLOWOUT passed | 27 options, selected, replay HUD matched, restart cleared

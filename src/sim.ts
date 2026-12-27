@@ -35,6 +35,16 @@ export const emergencies = [
   "Total engine failure",
   "Severe turbulence",
   "Windshear",
+  "Trim runaway",
+  "Hydraulic pressure loss",
+  "Wing icing",
+  "Crosswind gust",
+  "Brake failure",
+  "Main tire blowout",
+  "Throttle stuck",
+  "Flaps jammed",
+  "Airspeed indicator failure",
+  "Compressor surge",
 ] as const;
 export type Emergency = (typeof emergencies)[number];
 export type EmergencyAction =
@@ -105,6 +115,25 @@ export class Sim {
   events = new Set<Emergency>();
   failed = new Set<Part>();
   windshearStarted = 0;
+  private icingStarted = 0;
+  private gustUntil = 0;
+  private surgeUntil = 0;
+  private surgeEngine?: Part;
+  private blownTire?: Part;
+
+  active(event: Emergency) {
+    if (event === "Crosswind gust") return this.time < this.gustUntil;
+    if (event === "Compressor surge")
+      return (
+        this.time < this.surgeUntil &&
+        !!this.surgeEngine &&
+        !this.surgeEngine.loose &&
+        !this.failed.has(this.surgeEngine) &&
+        this.fuel > 0
+      );
+    return this.events.has(event);
+  }
+
   private cockpitLossAge = 0;
   private encounters: Encounter[] = [];
   private punctured = new Set<Part>();
@@ -172,9 +201,42 @@ export class Sim {
         );
       case "Rudder jam":
         return this.parts.find((q) => q.kind === "fin" && !q.loose);
-      case "Elevator jam":
+      case "Trim runaway":
+        if (this.ground || this.events.has("Elevator jam")) return;
         return this.parts.find((q) => q.kind === "stabilizer" && !q.loose);
+      case "Elevator jam":
+        if (this.events.has("Trim runaway")) return;
+        return this.parts.find((q) => q.kind === "stabilizer" && !q.loose);
+      case "Hydraulic pressure loss":
+        return this.parts.find(
+          (q) => !q.loose && ["wing", "fin", "stabilizer"].includes(q.kind),
+        );
+      case "Brake failure":
+      case "Main tire blowout":
+        if (this.belly || !this.supportingGear || !this.ground) return;
+        if (event === "Main tire blowout" && this.vel.length() < 1) return;
+        return this.parts.find((q) => q.kind === "gear" && q.side && !q.loose);
+      case "Throttle stuck":
+      case "Compressor surge":
+        if (
+          this.belly ||
+          this.fuel <= 0 ||
+          (event === "Compressor surge" && !this.throttle)
+        )
+          return;
+        return this.parts.find(
+          (q) => q.kind === "engine" && !q.loose && !this.failed.has(q),
+        );
+      case "Airspeed indicator failure":
+        return this.parts[1];
+      case "Wing icing":
+      case "Flaps jammed":
       case "Flap asymmetry":
+        if (event === "Wing icing" && this.ground) return;
+        if (event === "Flaps jammed" && this.events.has("Flap asymmetry"))
+          return;
+        if (event === "Flap asymmetry" && this.events.has("Flaps jammed"))
+          return;
         return [-1, 1].every((side) =>
           this.parts.some(
             (q) => q.kind === "wing" && q.side === side && !q.loose,
@@ -192,6 +254,7 @@ export class Sim {
               (q) => q.kind === "engine" && !q.loose && !this.failed.has(q),
             )
           : undefined;
+      case "Crosswind gust":
       case "Severe turbulence":
       case "Windshear":
         return this.ground ? undefined : this.parts[0];
@@ -259,6 +322,19 @@ export class Sim {
     }
     this.events.add(event);
     switch (event) {
+      case "Wing icing":
+        this.icingStarted = this.time;
+        break;
+      case "Crosswind gust":
+        this.gustUntil = this.time + 3;
+        break;
+      case "Main tire blowout":
+        this.blownTire = q;
+        break;
+      case "Compressor surge":
+        this.surgeEngine = q;
+        this.surgeUntil = this.time + 2;
+        break;
       case "Wing break":
         this.detach(q, 42, new V(q.side, 0, 0));
         break;
@@ -668,6 +744,8 @@ export class Sim {
       this.gearProgress = 1;
       this.ground = true;
     }
+    this.icingStarted = this.gustUntil = this.surgeUntil = 0;
+    this.surgeEngine = this.blownTire = undefined;
     this.events.clear();
     this.failed.clear();
     this.impactSpin.setScalar(0);
@@ -1317,16 +1395,18 @@ export class Sim {
       );
     }
     const flapAsymmetry = this.events.has("Flap asymmetry");
-    if (down("f") && !flapAsymmetry) this.flaps = !this.flaps;
+    if (down("f") && !flapAsymmetry && !this.events.has("Flaps jammed"))
+      this.flaps = !this.flaps;
     const flapOn = (side: number) => (flapAsymmetry ? side === 1 : this.flaps);
     this.time += dt;
     for (const tower of this.env.towers) tower.step(dt);
     this.burst = Math.max(0, this.burst - dt);
-    this.throttle = clamp(
-      this.throttle + (down("w") - down("s")) * dt * 0.46,
-      0,
-      1,
-    );
+    if (!this.events.has("Throttle stuck"))
+      this.throttle = clamp(
+        this.throttle + (down("w") - down("s")) * dt * 0.46,
+        0,
+        1,
+      );
     this.brake = !!down("b");
     if (c?.groundStart)
       this.holdTime =
@@ -1338,6 +1418,7 @@ export class Sim {
     const wings = live("wing"),
       asym = wings.reduce((a, q) => a + q.side, 0);
     const rate =
+      (this.events.has("Hydraulic pressure loss") ? 0.35 : 1) *
       (hazard === "hydraulics" || hazard === "fatigue"
         ? 0.28
         : hazard === "smoke" || hazard === "shift"
@@ -1347,7 +1428,20 @@ export class Sim {
       (p.type === "Military" ? 1.48 : 1);
     const speed = Math.hypot(this.vel.x, this.vel.z);
     const flapFraction = (Number(flapOn(-1)) + Number(flapOn(1))) / 2;
-    const vs = p.stall * (1 - 0.19 * flapFraction);
+    const ice = this.events.has("Wing icing")
+      ? clamp((this.time - this.icingStarted) / 12, 0, 1)
+      : 0;
+    const vs = p.stall * (1 - 0.19 * flapFraction) * (1 + ice * 0.35);
+    const surge = this.active("Compressor surge")
+      ? this.surgeEngine
+      : undefined;
+    const tire =
+      this.blownTire &&
+      !this.blownTire.loose &&
+      this.ground &&
+      this.supportingGear
+        ? this.blownTire.side * clamp(speed / 15, 0, 1)
+        : 0;
     const turbulence = this.events.has("Severe turbulence");
     const shearAge = this.time - this.windshearStarted;
     const shear =
@@ -1373,6 +1467,7 @@ export class Sim {
             elevator *
             live("stabilizer").length) /
             2 -
+            (this.events.has("Trim runaway") && !this.ground ? 0.085 : 0) -
             (this.stall ? 0.28 : 0) +
             (turbulence ? 0.44 * Math.sin(this.time * 8.3) : 0) -
             // The exposed fuselage first dips, then settles into a steeper dive.
@@ -1392,10 +1487,12 @@ export class Sim {
         this.roll * (this.ground ? 4 : 0.32));
     this.yaw +=
       dt *
-      (rudder * 0.37 * rate * live("fin").length +
+      (rudder * 0.37 * rate * live("fin").length -
+        tire * 0.13 +
         (p.n > 1
           ? (live("engine").reduce(
-              (sum, q) => sum + (this.failed.has(q) ? 0 : q.side),
+              (sum, q) =>
+                sum + (this.failed.has(q) || q === surge ? 0 : q.side),
               0,
             ) *
               this.throttle *
@@ -1435,15 +1532,18 @@ export class Sim {
         : hazard === "spool" && c && this.time < c.onset + 4
           ? 0.1
           : 1) *
-      ((this.throttle * this.runningEngines) / p.n) *
+      ((this.throttle * (this.runningEngines - Number(!!surge))) / p.n) *
       (this.fuel > 0 ? 1 : 0);
     const drag =
       (speed / p.max) ** 2 * (1 + (this.gear ? 0.7 : 0) + 0.9 * flapFraction) +
       (hazard === "breach" || hazard === "cargo" ? 0.085 : 0) +
+      Math.abs(tire) * 0.22 +
       (this.brake
         ? this.ground
           ? !c
-            ? 2.9
+            ? this.events.has("Brake failure")
+              ? 0.15
+              : 2.9
             : c.groundStart
               ? 0.62
               : hazard === "delay" && this.time - this.touchdown < 3
@@ -1477,8 +1577,12 @@ export class Sim {
       this.vel.z = -Math.cos(this.yaw) * next;
     }
     const lift =
-      (clamp((speed / vs) ** 2, 0, 1) * Math.cos(this.roll) * wings.length *
-        (this.controlsLost ? 0.85 : 1)) / 6;
+      (clamp((speed / vs) ** 2, 0, 1) *
+        Math.cos(this.roll) *
+        wings.length *
+        (this.controlsLost ? 0.85 : 1) *
+        (1 - ice * 0.28)) /
+      6;
     this.vel.y +=
       dt *
       ((Math.sin(this.pitch) * speed - this.vel.y) * 1.95 * Math.max(0, lift) -
@@ -1487,6 +1591,12 @@ export class Sim {
         (turbulence ? 9 * Math.cos(this.time * 4.2) : 0));
     this.pos.addScaledVector(this.vel, dt);
     if (!this.ground) {
+      if (this.active("Crosswind gust")) {
+        const offset =
+          dt * 18 * Math.sin((Math.PI * (this.gustUntil - this.time)) / 3);
+        this.pos.x += offset * Math.cos(this.yaw);
+        this.pos.z -= offset * Math.sin(this.yaw);
+      }
       if (hazard === "storm")
         this.pos.x += dt * (1 + Math.sin(this.time * 2) * 3);
       if (hazard === "tailwind" || hazard === "wet" || hazard === "snow")
