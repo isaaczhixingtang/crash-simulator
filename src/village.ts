@@ -1,10 +1,12 @@
 import * as T from "three";
+import { VillageFracture } from "./village-fracture";
 
 const wallColor = 0xdacdb6;
 const roofWidth = 17 / Math.SQRT2;
 const roofDepth = 13 / Math.SQRT2;
-const panelBreakLoad = 12;
-const collapseLoad = 145;
+const wallBreakLoad = 22;
+const roofBreakLoad = 18;
+const collapseLoad = 230;
 const rotation = new T.Quaternion();
 const hidden = new T.Matrix4().makeScale(0, 0, 0);
 
@@ -21,6 +23,9 @@ type Panel = {
   trim: Instance[];
   stress: number;
   broken: boolean;
+  normal?: T.Vector3;
+  fracture?: VillageFracture;
+  remnant?: ReturnType<VillageFracture["mesh"]>;
 };
 
 function box(center: T.Vector3, size: T.Vector3, color: number): Instance {
@@ -37,6 +42,34 @@ function panel(
   surface: Instance,
 ): Panel {
   return { shape, center, surface, trim: [], stress: 0, broken: false };
+}
+
+function fractureSurface(part: Panel) {
+  const shape = part.shape;
+  if (shape instanceof T.Triangle) {
+    const normal = shape.getNormal(new T.Vector3());
+    const u = shape.b.clone().sub(shape.a).normalize();
+    const v = normal.clone().cross(u);
+    return new VillageFracture(shape.a, u, v, normal, 0.24, [
+      shape.a,
+      shape.b,
+      shape.c,
+    ]);
+  }
+  const normal = part.normal!;
+  const v = new T.Vector3(0, 1, 0);
+  const u = v.clone().cross(normal);
+  const center = part.center.clone().addScaledVector(normal, 0.5);
+  const size = shape.getSize(new T.Vector3());
+  const half = (normal.x ? size.z : size.x) / 2;
+  const height = shape.max.y / 2;
+  const corners = [
+    [-half, -height],
+    [half, -height],
+    [half, height],
+    [-half, height],
+  ].map(([x, y]) => center.clone().addScaledVector(u, x).addScaledVector(v, y));
+  return new VillageFracture(center, u, v, normal, 1, corners);
 }
 
 function write(
@@ -92,6 +125,7 @@ export class VillageHouse {
             center,
             box(center, size, wallColor),
           );
+          wall.normal = new T.Vector3(alongX ? 0 : side, 0, alongX ? side : 0);
           if (!alongX && bay !== 0) {
             wall.trim.push(
               box(
@@ -186,16 +220,38 @@ export class VillageHouse {
     }
   }
 
-  private remove(part: Panel) {
+  get damageArea() {
+    return this.panels.reduce((total, part) => {
+      if (part.broken)
+        return total + (part.fracture ?? fractureSurface(part)).initialArea;
+      return (
+        total +
+        (part.fracture
+          ? part.fracture.initialArea - part.fracture.remainingArea
+          : 0)
+      );
+    }, 0);
+  }
+
+  private hide(part: Panel) {
+    write(
+      part.shape instanceof T.Triangle ? this.roofs : this.boxes,
+      part.surface,
+      hidden,
+    );
+    part.remnant?.removeFromParent();
+    part.remnant?.geometry.dispose();
+    part.remnant?.material.dispose();
+    part.remnant = undefined;
+  }
+
+  private scatter(part: Panel, position: T.Vector3, radius: number) {
     const roof = part.shape instanceof T.Triangle;
-    part.broken = true;
-    write(roof ? this.roofs : this.boxes, part.surface, hidden);
-    for (const trim of part.trim) write(this.boxes, trim, hidden);
     if (!this.debris) {
       this.debris = new T.InstancedMesh(
         new T.DodecahedronGeometry(1),
         new T.MeshStandardMaterial({ roughness: 0.97, flatShading: true }),
-        this.panels.length * 5,
+        this.panels.length * 12,
       );
       this.debris.count = 0;
       this.debris.castShadow = this.debris.receiveShadow = true;
@@ -204,26 +260,29 @@ export class VillageHouse {
     // The pile is generated from the panel index, independent of the aircraft RNG.
     this.debris.visible = true;
     const index = this.panels.indexOf(part);
-    const position = part.center.clone().lerp(this.center, roof ? 0.33 : 0.12);
-    for (let j = 0; j < 5; j++) {
+    const count = Math.min(
+      5,
+      this.debris.instanceMatrix.count - this.debris.count,
+    );
+    for (let j = 0; j < count; j++) {
       const angle = index * 2.39 + j * 2.4;
+      const spread = Math.min(4, radius * 0.5) * (0.35 + j * 0.27);
+      const size = Math.min(0.9, radius * 0.25);
       const rock = new T.Object3D();
       rock.position.set(
-        position.x + Math.cos(angle) * (1 + j * 0.92),
-        0.32 + (j % 2) * 0.33,
-        position.z + Math.sin(angle) * (1 + j * 0.92),
+        position.x + Math.cos(angle) * spread,
+        size * (0.33 + (j % 2) * 0.27),
+        position.z + Math.sin(angle) * spread,
       );
       rock.rotation.set(angle * 0.31, angle, j * 0.78);
-      rock.scale.set(
-        0.7 + (j % 3) * 0.57,
-        roof ? 0.27 : 0.53,
-        0.71 + (j % 2) * 0.62,
-      );
+      rock.scale
+        .set(0.7 + (j % 3) * 0.57, roof ? 0.16 : 0.47, 0.71 + (j % 2) * 0.62)
+        .multiplyScalar(size);
       rock.updateMatrix();
       this.debris.setMatrixAt(this.debris.count, rock.matrix);
       this.debris.setColorAt(
         this.debris.count++,
-        new T.Color(j % 3 ? part.surface.color : 0x736659),
+        new T.Color(j % 3 ? part.surface.color : roof ? 0x94734f : 0x976954),
       );
     }
     this.debris.instanceMatrix.needsUpdate = true;
@@ -232,41 +291,103 @@ export class VillageHouse {
   }
 
   strike(contact: HouseContact) {
-    const { part, load, point } = contact;
-    const removed: Panel[] = [];
+    const { part, load, point, direction } = contact;
+    const debris: { position: T.Vector3; color: number }[] = [];
     this.changed = true;
     part.stress += load;
-    if (part.stress < panelBreakLoad) return removed;
+    const threshold =
+      part.shape instanceof T.Triangle ? roofBreakLoad : wallBreakLoad;
+    if (part.stress < threshold) return debris;
 
-    const neighbors = this.panels.filter(
-      (panel) => !panel.broken && panel !== part,
+    const radius = Math.min(
+      9,
+      1.08 + (Math.max(load, threshold) - threshold) * 0.038,
     );
-    neighbors.sort(
-      (a, b) =>
-        a.center.distanceToSquared(point) - b.center.distanceToSquared(point),
-    );
-    const count =
-      load >= collapseLoad
-        ? neighbors.length
-        : Math.max(0, Math.floor((load - panelBreakLoad) / 22));
-    removed.push(part, ...neighbors.slice(0, count));
-    const remaining = neighbors.slice(count);
-    const wallsLeft = remaining.filter(
-      (panel) => panel.shape instanceof T.Box3,
-    ).length;
-    if (wallsLeft <= 2) {
-      removed.push(...remaining);
-      this.broken = true;
+    const closest = new T.Vector3();
+    const seed =
+      this.panels.indexOf(part) + this.center.x * 3.77 + this.center.z * 0.54;
+    if (load < collapseLoad) {
+      for (const candidate of this.panels) {
+        if (candidate.broken) continue;
+        const shape = candidate.shape;
+        if (shape instanceof T.Box3) shape.clampPoint(point, closest);
+        else shape.closestPointToPoint(point, closest);
+        if (closest.distanceTo(point) > radius) continue;
+        const fracture = candidate.fracture ?? fractureSurface(candidate);
+        const planeDistance = Math.abs(
+          fracture.normal.dot(point.clone().sub(fracture.origin)),
+        );
+        // A strike can chip a neighboring corner, but falls off through the depth of the house.
+        const cutRadius = radius - planeDistance * 1.4;
+        if (
+          cutRadius < 0.35 ||
+          !fracture.cut(point, cutRadius, direction, seed)
+        )
+          continue;
+        candidate.fracture = fracture;
+        this.hide(candidate);
+        candidate.broken = fracture.remainingArea < 0.025;
+        if (!candidate.broken) {
+          candidate.remnant = fracture.mesh(
+            candidate.surface.color,
+            shape instanceof T.Box3,
+          );
+          this.boxes.parent!.add(candidate.remnant);
+        }
+        for (const trim of candidate.trim) {
+          const samples = [-0.48, 0, 0.48];
+          const struck = samples.some((along) =>
+            samples.some(
+              (y) =>
+                !fracture.covers(
+                  new T.Vector3(
+                    candidate.normal?.x ? 0 : along,
+                    y,
+                    candidate.normal?.x ? along : 0,
+                  ).applyMatrix4(trim.matrix),
+                ),
+            ),
+          );
+          if (candidate.broken || struck) write(this.boxes, trim, hidden);
+        }
+        debris.push({
+          position: closest.clone(),
+          color: candidate.surface.color,
+        });
+        this.scatter(candidate, closest, cutRadius);
+      }
     }
-    for (const panel of removed) this.remove(panel);
-    return removed;
+
+    const walls = this.panels.filter((panel) => panel.shape instanceof T.Box3);
+    const wallLoss = walls.reduce(
+      (sum, wall) =>
+        sum +
+        (wall.fracture
+          ? 1 - wall.fracture.remainingArea / wall.fracture.initialArea
+          : 0),
+      0,
+    );
+    if (load >= collapseLoad || wallLoss > walls.length * 0.55) {
+      this.broken = true;
+      for (const panel of this.panels) {
+        if (panel.broken) continue;
+        this.hide(panel);
+        panel.broken = true;
+        for (const trim of panel.trim) write(this.boxes, trim, hidden);
+        this.scatter(panel, panel.center, 5);
+        debris.push({ position: panel.center, color: panel.surface.color });
+      }
+    }
+    return debris;
   }
 
   reset() {
     if (!this.changed) return;
     for (const part of this.panels) {
       part.stress = 0;
-      if (!part.broken) continue;
+      if (!part.broken && !part.fracture) continue;
+      this.hide(part);
+      part.fracture = undefined;
       part.broken = false;
       write(
         part.shape instanceof T.Triangle ? this.roofs : this.boxes,
@@ -289,6 +410,7 @@ export type HouseContact = {
   normal: T.Vector3;
   load: number;
   closing: number;
+  direction: T.Vector3;
 };
 
 const closest = new T.Vector3();
@@ -310,21 +432,33 @@ export function houseContact(
   let hit: HouseContact | undefined;
   for (const part of house.panels) {
     if (part.broken || handled?.has(part)) continue;
+    if (part.fracture) {
+      const path = new T.Box3()
+        .setFromPoints([from, to])
+        .expandByScalar(radius);
+      for (const face of part.fracture.faces) {
+        if (path.intersectsBox(face.bounds)) sweep(part, face.triangle);
+      }
+    } else sweep(part, part.shape);
+  }
+  return hit;
+
+  function sweep(part: Panel, shape: Panel["shape"]) {
     let fraction = 0;
     for (let iteration = 0; iteration < 18; iteration++) {
       if (fraction > (hit?.fraction ?? 1)) break;
       point.copy(from).addScaledVector(delta, fraction);
-      if (part.shape instanceof T.Box3) part.shape.clampPoint(point, closest);
-      else part.shape.closestPointToPoint(point, closest);
+      if (shape instanceof T.Box3) shape.clampPoint(point, closest);
+      else shape.closestPointToPoint(point, closest);
       normal.subVectors(point, closest);
       const distance = normal.length();
       if (distance < 1e-7) {
-        if (part.shape instanceof T.Triangle) {
-          part.shape.getNormal(normal);
+        if (shape instanceof T.Triangle) {
+          shape.getNormal(normal);
           if (normal.dot(delta) > 0) normal.negate();
         } else {
           // A part starting inside a wall still needs a surface normal.
-          const { min, max } = part.shape;
+          const { min, max } = shape;
           const depths = [
             point.x - min.x,
             max.x - point.x,
@@ -366,6 +500,7 @@ export function houseContact(
             normal: normal.clone(),
             load,
             closing,
+            direction: velocity.clone().normalize(),
           };
         }
         break;
@@ -375,5 +510,4 @@ export function houseContact(
       fraction += (distance - radius) / approach;
     }
   }
-  return hit;
 }

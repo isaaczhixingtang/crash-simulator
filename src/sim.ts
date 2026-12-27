@@ -1061,11 +1061,11 @@ export class Sim {
           if (house.broken) this.destroyed++;
           for (const panel of removed) {
             this.emit(
-              panel.center,
+              panel.position,
               "masonry",
               5,
               Math.min(24, 5 + contact.load * 0.14),
-              panel.surface.color,
+              panel.color,
             );
           }
         }

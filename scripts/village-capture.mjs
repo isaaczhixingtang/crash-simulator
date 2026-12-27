@@ -75,6 +75,7 @@ try {
       return {
         step: Math.round(s.time * 90),
         count: house.panels.filter((panel) => panel.broken).length,
+        area: house.damageArea,
         destroyed: s.destroyed,
         collapsed: house.broken,
         damage: s.env.houses.flatMap((other, index) =>
@@ -82,7 +83,11 @@ try {
             ? [
                 [
                   index,
-                  other.panels.map((panel) => [panel.broken, panel.stress]),
+                  other.panels.map((panel) => [
+                    panel.broken,
+                    panel.stress,
+                    panel.fracture?.remainingArea,
+                  ]),
                 ],
               ]
             : [],
@@ -112,7 +117,7 @@ try {
   let frame = 0;
   for (const [next, press, release] of schedule) {
     while (stepNumber < next) {
-      if (stepNumber === 315) await view([-27, 21, -43]);
+      if (stepNumber === 315) await view([-33, 17, 33]);
       const mark = stepNumber < 285 ? 285 : stepNumber < 315 ? 315 : next;
       const count = Math.min(
         next - stepNumber,
@@ -134,10 +139,10 @@ try {
   }
   const impact = await state();
   assert.equal(impact.step, 510);
-  assert(impact.collapsed && impact.destroyed >= 1 && impact.count === 16);
-  await view([38, 16, 29]);
+  assert(!impact.collapsed && impact.area > 65);
+  await view([-32, 13, 27]);
   await tick(0);
-  await shoot("collapsed");
+  await shoot("heavy-impact");
   for (let hold = 0; hold < 8; hold++) {
     await page.screenshot({
       type: "jpeg",
@@ -156,11 +161,12 @@ try {
     step: 0,
     count: 0,
     destroyed: 0,
+    area: 0,
     collapsed: false,
     damage: [],
   });
   console.log(
-    "Airport launch and keyboard flight collapsed the target house. Replay reproduced the same panel damage. Restart restored every house.",
+    "The keyboard-flown 737 breached the target house, which remained standing. Replay reproduced the fracture areas. Restart restored every house.",
   );
 
   // Stage a small aircraft at the same house so the localized opening is
@@ -173,17 +179,60 @@ try {
     const nose = s.parts.find((part) => part.kind === "nose");
     const { x, z } = house.center;
     s.pos.set(x + 0.5, 4, z + 8 - nose.home.z + nose.radius + 0.14);
-    s.vel.set(0, 0, -27);
+    s.vel.set(0, 0, -38);
+    s.fuel = 0;
   }, house);
   await tick(1);
   await step(1);
-  assert.equal((await state()).count, 1);
+  assert((await state()).area > 0 && !(await state()).collapsed);
   for (let index = 0; index < 3; index++) await step(6);
-  assert.equal((await state()).count, 1);
+  assert((await state()).area > 0 && !(await state()).collapsed);
+  await view([8, 6, 27]);
+  await tick(0);
   await shoot("localized");
+
+  const roofImpact = async (descent) => {
+    await page.evaluate(
+      ([index, descent]) => {
+        flight.select(22, 0);
+        flight.start();
+        const s = flight.sim;
+        const { center, size } = s.env.houses[index];
+        s.pos.set(center.x + 2, size.y + 2.1, center.z + 2);
+        s.vel.set(0, -descent, -28);
+      },
+      [house, descent],
+    );
+    await tick(1);
+    await step(1);
+  };
+
+  await page.evaluate((index) => {
+    flight.select(17, 0);
+    flight.start();
+    const s = flight.sim;
+    const { center, size } = s.env.houses[index];
+    s.pos.set(center.x + 4, size.y - 0.6, center.z + 3);
+    s.vel.set(0, -48, -19);
+    s.fuel = 0;
+  }, house);
+  await tick(1);
+  for (let index = 0; index < 10 && !(await state()).area; index++)
+    await step(1);
+  const roof = await state();
+  assert(roof.area > 0 && !roof.collapsed);
+  await view([22, 34, 20]);
+  for (let index = 0; index < 14; index++) await step(8);
+  await shoot("roof-breach");
+
+  await roofImpact(158);
+  assert((await state()).collapsed);
+  await view([38, 16, 29]);
+  for (let index = 0; index < 19; index++) await step(8);
+  await shoot("collapsed");
   assert.deepEqual(errors, []);
   console.log(
-    "Controlled light impact opened one wall section. Browser logged no errors.",
+    "Controlled impacts showed a jagged wall breach and collapse under extreme load. Browser logged no errors.",
   );
 
   execFileSync(ffmpeg.path, [

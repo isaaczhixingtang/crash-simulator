@@ -1246,8 +1246,13 @@ const villageFlight = () =>
     objects: [],
   });
 const houseState = () =>
-  villageHouse.panels.map(({ broken, stress }) => [broken, stress]);
-const damagedPanels = () => villageHouse.panels.filter((panel) => panel.broken);
+  villageHouse.panels.map(({ broken, stress, fracture }) => [
+    broken,
+    stress,
+    fracture?.remainingArea,
+  ]);
+const damagedPanels = () =>
+  villageHouse.panels.filter((panel) => panel.broken || panel.fracture);
 
 function villageStrike(s: Sim, forward: number, descent: number, roof = false) {
   s.reset();
@@ -1259,20 +1264,24 @@ function villageStrike(s: Sim, forward: number, descent: number, roof = false) {
   );
   s.vel.set(0, -descent, -forward);
   s.step([]);
-  return damagedPanels().length;
+  return villageHouse.damageArea;
 }
 
 test("Airport village damage increases independently with forward speed and descent rate", () => {
   const s = villageFlight();
   try {
-    assert.equal(villageStrike(s, 27, 0), 1);
+    assert.equal(villageStrike(s, 20, 0), 0);
+    const light = villageStrike(s, 27, 0);
+    assert(light > 0);
     assert(damagedPanels()[0].shape instanceof T.Box3);
-    assert(villageStrike(s, 58, 0) > 1);
+    assert(damagedPanels().every((panel) => !panel.broken));
+    assert(villageStrike(s, 58, 0) > light);
     const shallow = villageStrike(s, 28, 0);
     assert(villageStrike(s, 28, 55) > shallow);
     assert(villageStrike(s, 28, 20, true) > 0);
     assert(damagedPanels().every((panel) => panel.shape instanceof T.Triangle));
-    assert.equal(villageStrike(s, 28, 102, true), villageHouse.panels.length);
+    assert(villageStrike(s, 28, 102, true) > 0 && !villageHouse.broken);
+    assert(villageStrike(s, 28, 158, true) > 0);
     assert(villageHouse.broken);
     assert.equal(s.destroyed, 1);
   } finally {
@@ -1331,25 +1340,40 @@ test("Airport village clears openings, debounces overlaps and restores damage on
   try {
     villageStrike(s, 27, 0);
     const firstState = houseState();
-    const [wall] = damagedPanels();
-    assert(wall.shape instanceof T.Box3);
-    const inside = wall.center;
-    const offset = new T.Vector3(0, 0, 1);
-    const from = inside.clone().add(offset);
-    const to = inside.clone().sub(offset);
-    const velocity = new T.Vector3(0, 0, -27);
+    advance(s, 24);
+    assert.deepEqual(houseState(), firstState);
+    s.reset();
+    assert(
+      villageHouse.panels.every(
+        (part) => !part.broken && !part.stress && !part.fracture,
+      ),
+    );
+    villageStrike(s, 27, 0);
+    assert.deepEqual(houseState(), firstState);
+    s.reset();
+    const { x, z } = villageHouse.center;
+    const from = new T.Vector3(x, 4, z + 9);
+    const to = from.clone().add(new T.Vector3(0, 0, -3));
+    const velocity = new T.Vector3(0, 0, -42);
+    const before = houseContact(villageHouse, from, to, 0.25, velocity);
+    assert(before);
+    villageHouse.strike(before);
     assert.equal(
       houseContact(villageHouse, from, to, 0.25, velocity),
       undefined,
     );
-    advance(s, 24);
-    assert.deepEqual(houseState(), firstState);
+    const edge = new T.Vector3(2.7, 0, 0);
+    assert(
+      houseContact(
+        villageHouse,
+        from.clone().add(edge),
+        to.clone().add(edge),
+        0.25,
+        velocity,
+      ),
+    );
     s.reset();
     assert(houseContact(villageHouse, from, to, 0.25, velocity));
-    assert(villageHouse.panels.every((part) => !part.broken && !part.stress));
-    villageStrike(s, 27, 0);
-    assert.deepEqual(houseState(), firstState);
-    s.reset();
     assert.equal(s.destroyed, 0);
     assert.equal(world(1).houses.length, 0);
   } finally {
