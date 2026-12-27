@@ -102,6 +102,7 @@ export class Sim {
   events = new Set<Emergency>();
   failed = new Set<Part>();
   windshearStarted = 0;
+  private cockpitLossAge = 0;
   private encounters: Encounter[] = [];
   private punctured = new Set<Part>();
   private structureContacts = new Map<Structure, Set<ContactSurface>>();
@@ -641,6 +642,7 @@ export class Sim {
       ground: false,
       fuel: 1,
       windshearStarted: 0,
+      cockpitLossAge: 0,
       time: 0,
       impact: 0,
       water: false,
@@ -1183,6 +1185,7 @@ export class Sim {
     const pilot = !this.controlsLost,
       down = (k: string) => Number(pilot && keys.includes(k)),
       p = this.p;
+    if (!pilot) this.cockpitLossAge += dt;
     if (!this.belly && down("g") && !this.events.has("Landing gear jam"))
       this.gear = !this.gear;
     if (!this.belly && !this.events.has("Landing gear jam")) {
@@ -1251,7 +1254,10 @@ export class Sim {
             2 -
             (this.stall ? 0.28 : 0) +
             (turbulence ? 0.44 * Math.sin(this.time * 8.3) : 0) -
-            (this.controlsLost ? (this.pitch + 0.04) * 0.3 : 0) -
+            // The exposed fuselage first dips, then settles into a steeper dive.
+            (pilot
+              ? 0
+              : (this.pitch + 0.08 + 0.1 * clamp((this.cockpitLossAge - 2) / 6, 0, 1)) * 0.4) -
             (this.ground && !elevator ? this.pitch * 6 : 0)),
       -1.4,
       1.4,

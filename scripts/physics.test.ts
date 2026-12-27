@@ -727,6 +727,25 @@ test("cockpit loss causes gradual descent and impact while rejecting pilot comma
   assert(s.pitch > 0 && s.roll > 0 && s.yaw > 0);
 });
 
+test("cockpit loss progressively pitches the aircraft farther down", () => {
+  const s = fresh();
+  for (const source of ["menu", "damage"] as const) {
+    s.reset();
+    s.pos.y = 500;
+    for (const part of s.parts) part.mesh.position.copy(part.home).add(s.pos);
+    if (source === "menu") s.trigger("Cockpit separation");
+    else s.hit(s.parts[1], 30);
+    advance(s, 180);
+    const initialPitch = s.pitch;
+    const initialHeight = s.pos.y;
+    advance(s, 540);
+    assert(initialPitch < -0.035, `${source}: initial nose drop`);
+    assert(s.pitch < initialPitch - 0.05, `${source}: steeper later pitch`);
+    assert(s.pos.y < initialHeight && !s.parts[0].loose, `${source}: still descending`);
+  }
+  s.dispose();
+});
+
 test("terrain lookahead warns before flat impact and suppresses post-impact alerts", () => {
   const s = fresh();
   s.trigger("Cockpit separation");
