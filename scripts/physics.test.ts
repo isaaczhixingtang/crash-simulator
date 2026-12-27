@@ -6,6 +6,7 @@ import { Sim, emergencies, type EmergencyAction } from "../src/sim";
 import { terrainWarning } from "../src/terrain-warning";
 import { fleet } from "../src/fleet";
 import { world, height } from "../src/world";
+import { houseContact } from "../src/village";
 import { groundCorrection } from "../src/ground-contact";
 const airport = world(0);
 const fresh = () => new Sim(fleet[0], 0, airport);
@@ -1220,7 +1221,7 @@ test("airport approaches remain clear and the city runway supports rollout", () 
     [city, 1260],
   ] as const) {
     assert(
-      env.objects.every(
+      [...env.objects, ...env.houses].every(
         (o) => Math.abs(o.center.x - runway) - o.size.x / 2 > 60,
       ),
     );
@@ -1233,6 +1234,128 @@ test("airport approaches remain clear and the city runway supports rollout", () 
   advance(s, 200);
   assert(s.ground && !s.impact && s.pos.z < 1500);
   assert.equal(s.fragments.pieces.length, 0);
+});
+
+const villageHouse = airport.houses.find(
+  (house) => house.center.x > 0 && Math.abs(house.center.z) < 30,
+)!;
+const villageFlight = () =>
+  new Sim(fleet[22], 0, {
+    ...airport,
+    houses: [villageHouse],
+    objects: [],
+  });
+const houseState = () =>
+  villageHouse.panels.map(({ broken, stress }) => [broken, stress]);
+const damagedPanels = () => villageHouse.panels.filter((panel) => panel.broken);
+
+function villageStrike(s: Sim, forward: number, descent: number, roof = false) {
+  s.reset();
+  const { center, size } = villageHouse;
+  s.pos.set(
+    center.x + (roof ? 2 : 0),
+    roof ? size.y + 2.1 : size.y - 7.8,
+    center.z + (roof ? 2 : 12.65),
+  );
+  s.vel.set(0, -descent, -forward);
+  s.step([]);
+  return damagedPanels().length;
+}
+
+test("Airport village damage increases independently with forward speed and descent rate", () => {
+  const s = villageFlight();
+  try {
+    assert.equal(villageStrike(s, 27, 0), 1);
+    assert(damagedPanels()[0].shape instanceof T.Box3);
+    assert(villageStrike(s, 58, 0) > 1);
+    const shallow = villageStrike(s, 28, 0);
+    assert(villageStrike(s, 28, 55) > shallow);
+    assert(villageStrike(s, 28, 20, true) > 0);
+    assert(damagedPanels().every((panel) => panel.shape instanceof T.Triangle));
+    assert.equal(villageStrike(s, 28, 102, true), villageHouse.panels.length);
+    assert(villageHouse.broken);
+    assert.equal(s.destroyed, 1);
+  } finally {
+    s.reset();
+    s.dispose();
+  }
+});
+
+test("Airport village near misses leave the house intact and grazing transfers less load", () => {
+  const s = villageFlight();
+  try {
+    const { center, size } = villageHouse;
+    s.pos.set(center.x, size.y + 12, center.z + 35);
+    s.vel.set(0, 0, -90);
+    advance(s, 68);
+    assert(
+      damagedPanels().length === 0 &&
+        villageHouse.panels.every((panel) => panel.stress === 0),
+    );
+    const from = new T.Vector3(center.x, size.y / 3, center.z + 10);
+    const direct = houseContact(
+      villageHouse,
+      from,
+      from.clone().add(new T.Vector3(0, 0, -5)),
+      0.5,
+      new T.Vector3(0, 0, -80),
+    );
+    const grazing = houseContact(
+      villageHouse,
+      from,
+      from.clone().add(new T.Vector3(5, 0, -2)),
+      0.5,
+      new T.Vector3(74, 0, -30),
+    );
+    assert(direct && grazing && grazing.load < direct.load / 2);
+    // This path is inside the roof's broad-phase box, but above the sloped eaves.
+    const aboveEave = new T.Vector3(center.x + 10, size.y - 1, center.z + 8);
+    assert.equal(
+      houseContact(
+        villageHouse,
+        aboveEave,
+        aboveEave.clone().add(new T.Vector3(0, 0, -3)),
+        0.25,
+        new T.Vector3(0, 0, -80),
+      ),
+      undefined,
+    );
+  } finally {
+    s.reset();
+    s.dispose();
+  }
+});
+
+test("Airport village clears openings, debounces overlaps and restores damage on reset", () => {
+  const s = villageFlight();
+  try {
+    villageStrike(s, 27, 0);
+    const firstState = houseState();
+    const [wall] = damagedPanels();
+    assert(wall.shape instanceof T.Box3);
+    const inside = wall.center;
+    const offset = new T.Vector3(0, 0, 1);
+    const from = inside.clone().add(offset);
+    const to = inside.clone().sub(offset);
+    const velocity = new T.Vector3(0, 0, -27);
+    assert.equal(
+      houseContact(villageHouse, from, to, 0.25, velocity),
+      undefined,
+    );
+    advance(s, 24);
+    assert.deepEqual(houseState(), firstState);
+    s.reset();
+    assert(houseContact(villageHouse, from, to, 0.25, velocity));
+    assert(villageHouse.panels.every((part) => !part.broken && !part.stress));
+    villageStrike(s, 27, 0);
+    assert.deepEqual(houseState(), firstState);
+    s.reset();
+    assert.equal(s.destroyed, 0);
+    assert.equal(world(1).houses.length, 0);
+  } finally {
+    s.reset();
+    s.dispose();
+  }
 });
 
 test("terrain contact heights agree with rendered triangles on hills and shorelines", () => {

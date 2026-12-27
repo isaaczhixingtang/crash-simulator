@@ -10,6 +10,7 @@ import { fleet, model, V, type Plane } from "./fleet";
 import { height, world } from "./world";
 import { Fragments } from "./fragments";
 import { groundCorrection } from "./ground-contact";
+import { houseContact, type HouseContact, type VillageHouse } from "./village";
 import { dispose } from "./dispose";
 export const emergencies = [
   "Wing break",
@@ -98,6 +99,7 @@ export class Sim {
   windshearStarted = 0;
   private encounters: Encounter[] = [];
   private punctured = new Set<Part>();
+  private houseContacts = new Map<VillageHouse, Set<HouseContact["part"]>>();
   get encounter() {
     return this.encounters.at(-1);
   }
@@ -198,7 +200,11 @@ export class Sim {
       if (!plane) return;
       const strike = intercept(this.parts, this.p, action.seed ?? 1);
       if (!strike) return;
-      const aircraft = new Sim(plane, this.map, { ...this.env, objects: [] });
+      const aircraft = new Sim(plane, this.map, {
+        ...this.env,
+        objects: [],
+        houses: [],
+      });
       this.addCabin();
       aircraft.addCabin();
       for (const { hinge } of aircraft.gearDoors) hinge.visible = false;
@@ -513,6 +519,7 @@ export class Sim {
     life: number;
     size: number;
     type: string;
+    tint?: number;
   }[] = [];
   constructor(p: Plane, map: number, env = world(map)) {
     this.p = p;
@@ -645,6 +652,8 @@ export class Sim {
     this.rubble.count = 0;
     this.particles = [];
     this.fx.count = 0;
+    this.houseContacts.clear();
+    for (const house of this.env.houses) house.reset();
     for (const o of this.env.objects) {
       o.broken = false;
       if (o.mesh) o.mesh.visible = true;
@@ -675,7 +684,7 @@ export class Sim {
     const c = mission(this.map);
     if (c) configure(this, c);
   }
-  emit(pos: T.Vector3, type: string, count: number, power = 1) {
+  emit(pos: T.Vector3, type: string, count: number, power = 1, tint?: number) {
     for (let j = 0; j < count; j++) {
       const v = new V(
         this.rand() - 0.5,
@@ -687,6 +696,7 @@ export class Sim {
         pos: pos.clone(),
         v,
         type,
+        tint,
         life:
           type === "spark"
             ? 0.38
@@ -705,7 +715,9 @@ export class Sim {
                     ? 0.93
                     : type === "leak"
                       ? 0.14
-                      : 1),
+                      : type === "masonry"
+                        ? 0.18
+                        : 1),
       });
     }
     if (this.particles.length > 650)
@@ -721,7 +733,7 @@ export class Sim {
       color = this.effectColor;
     this.fx.count = this.rubble.count = 0;
     if (!this.particles.length) return;
-    this.particles.forEach(({ age, life, type, pos, size }, j) => {
+    this.particles.forEach(({ age, life, type, pos, size, tint }, j) => {
       const t = age / life;
       const radius =
         size *
@@ -734,11 +746,14 @@ export class Sim {
             ? 1 + Math.sin(t * 3)
             : 1) *
         Math.min(1, (1 - t) * 4);
-      const mesh = type === "rubble" ? this.rubble : this.fx;
+      const mesh =
+        type === "rubble" || type === "masonry" ? this.rubble : this.fx;
       if (mesh === this.rubble) {
         obj.position.copy(pos);
         obj.rotation.set(j + t * 3, j * 7, t * 6);
-        obj.scale.set(4 * size, 2 * size, 3 * size);
+        const scale =
+          type === "masonry" ? size * Math.min(1, (1 - t) * 4) : size;
+        obj.scale.set(4 * scale, 2 * scale, 3 * scale);
         obj.updateMatrix();
       } else {
         // Plume billboards only read translation and uniform size.
@@ -768,6 +783,8 @@ export class Sim {
                     ? 0x73828a
                     : 0x364554,
       );
+      if (tint !== undefined)
+        color.setHex(tint).multiplyScalar(0.66 + (j % 3) * 0.14);
       mesh.setColorAt(mesh.count++, color);
     });
     for (const m of [this.fx, this.rubble]) {
@@ -969,7 +986,108 @@ export class Sim {
       }
     }
   }
+  private hitVillage(
+    start: T.Vector3,
+    end: T.Vector3,
+    before: T.Quaternion,
+    after: T.Quaternion,
+  ) {
+    const houses = this.env.houses;
+    if (!houses.length) return;
+    const reach = Math.max(this.p.w, this.p.l) / 2 + 5;
+    const area = new T.Box3().setFromPoints([start, end]).expandByScalar(reach);
+    const nearby = houses.filter(
+      (house) => !house.broken && area.intersectsBox(house.bounds),
+    );
+    for (const house of this.houseContacts.keys()) {
+      if (!nearby.includes(house)) this.houseContacts.delete(house);
+    }
+    if (!nearby.length) return;
+
+    // Include rotation at each part and use the position before ground correction.
+    const inverse = after.clone().invert();
+    const sweeps = this.parts
+      .filter((q) => !q.loose && q.mesh.visible)
+      .map((q) => {
+        const offset = q.mesh.position.clone().sub(this.pos);
+        const to = offset.clone().add(end);
+        const from = offset
+          .applyQuaternion(inverse)
+          .applyQuaternion(before)
+          .add(start);
+        return {
+          q,
+          from,
+          to,
+          velocity: to.clone().sub(from).divideScalar(dt),
+          bounds: new T.Box3()
+            .setFromPoints([from, to])
+            .expandByScalar(q.radius),
+        };
+      });
+    const sphere = new T.Sphere();
+    for (const house of nearby) {
+      const handled = this.houseContacts.get(house);
+      let touching = false;
+      let first: { q: Part; contact: HouseContact } | undefined;
+      for (const { q, from, to, velocity, bounds } of sweeps) {
+        if (q.loose || !bounds.intersectsBox(house.bounds)) continue;
+        sphere.center.copy(to);
+        sphere.radius = q.radius;
+        touching ||= house.bounds.intersectsSphere(sphere);
+        const contact = houseContact(
+          house,
+          from,
+          to,
+          q.radius,
+          velocity,
+          handled,
+        );
+        if (!contact) continue;
+        if (
+          !first ||
+          contact.fraction < first.contact.fraction ||
+          (contact.fraction === first.contact.fraction &&
+            contact.load > first.contact.load)
+        )
+          first = { q, contact };
+      }
+      if (first) {
+        const { q, contact } = first;
+        // Keep the strike latched against the original footprint even when
+        // the first contact opens a gap. Standing panels can still hit the plane.
+        if (!handled) {
+          const removed = house.strike(contact);
+          if (house.broken) this.destroyed++;
+          for (const panel of removed) {
+            this.emit(
+              panel.center,
+              "masonry",
+              5,
+              Math.min(24, 5 + contact.load * 0.14),
+              panel.surface.color,
+            );
+          }
+        }
+        if (touching) {
+          const panels = handled ?? new Set<HouseContact["part"]>();
+          panels.add(contact.part);
+          this.houseContacts.set(house, panels);
+        }
+        this.hit(q, contact.closing * 0.82, false, contact.normal);
+        if (q.loose) q.vel.multiplyScalar(0.6);
+        else this.vel.multiplyScalar(0.94);
+      }
+      if (!touching) this.houseContacts.delete(house);
+    }
+  }
   step(keys: string[], mx = 0, my = 0, event?: EmergencyAction) {
+    const flightStart = this.env.houses.length ? this.pos.clone() : undefined;
+    const attitudeStart = flightStart
+      ? new T.Quaternion().setFromEuler(
+          new T.Euler(this.pitch, this.yaw, this.roll, "YXZ"),
+        )
+      : undefined;
     const c = mission(this.map);
     if (
       c &&
@@ -1175,6 +1293,7 @@ export class Sim {
       if (hazard === "tailwind" || hazard === "wet" || hazard === "snow")
         this.pos.z -= dt * 9;
     }
+    const flightEnd = flightStart ? this.pos.clone() : undefined;
     const floor = height(this.map, this.pos.x, this.pos.z);
     this.ground = false;
     const near = this.env.objects.filter(
@@ -1299,6 +1418,8 @@ export class Sim {
         q.mesh.rotateZ(bend);
       }
     }
+    if (flightStart && flightEnd && attitudeStart)
+      this.hitVillage(flightStart, flightEnd, attitudeStart, rot);
     if (controlled) {
       for (const q of this.parts) {
         if (q.loose || !q.mesh.visible) continue;
@@ -1493,7 +1614,12 @@ export class Sim {
     for (const a of this.particles) {
       a.age += dt;
       a.pos.addScaledVector(a.v, dt);
-      if (a.type === "water" || a.type === "rubble" || a.type === "spark")
+      if (
+        a.type === "water" ||
+        a.type === "rubble" ||
+        a.type === "masonry" ||
+        a.type === "spark"
+      )
         a.v.y -= dt * 24;
       if (a.age < a.life) this.particles[survivors++] = a;
     }
