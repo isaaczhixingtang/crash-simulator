@@ -65,6 +65,7 @@ const up = new V(0, 1, 0);
 export const dt = 1 / 90;
 type Structure = { bounds: T.Box3; broken: boolean };
 type Part = ReturnType<typeof model>[number];
+type Obstacle = ReturnType<typeof world>["objects"][number];
 export const clamp = (v: number, a = -1, b = 1) => Math.min(b, Math.max(a, v));
 export class Sim {
   p: Plane;
@@ -108,6 +109,8 @@ export class Sim {
   private encounters: Encounter[] = [];
   private punctured = new Set<Part>();
   private structureContacts = new Map<Structure, Set<ContactSurface>>();
+  private scrapeLoads = new Map<Structure | Obstacle, number>();
+  private splitRoof?: Obstacle;
   get encounter() {
     return this.encounters.at(-1);
   }
@@ -354,12 +357,7 @@ export class Sim {
     e.penetration = Math.min(radius * 0.8, aircraft.p.l * 0.22);
     // Remove only the skin at contact. The existing structural failure model
     // still handles a heavy strike on a lifting surface or an engine.
-    if (part.mesh.geometry !== part.skin) {
-      part.mesh.geometry.dispose();
-      part.mesh.geometry = part.skin;
-      part.fractureMask = 0;
-      this.fractureDirty = true;
-    }
+    this.prepareTear(part);
     const holes = tear(part, 0, () => this.rand(), 0, { pos, normal, radius });
     this.punctured.add(part);
     this.impact = this.time;
@@ -588,6 +586,13 @@ export class Sim {
     );
   }
 
+  private prepareTear(q: Part) {
+    if (q.mesh.geometry === q.skin) return;
+    q.mesh.geometry.dispose();
+    q.mesh.geometry = q.skin;
+    q.fractureMask = 0;
+    this.fractureDirty = true;
+  }
   private scrape(speed: number) {
     if (speed < 1) return;
     const r = this.p.r;
@@ -606,12 +611,7 @@ export class Sim {
     const chunk = this.rand() < Math.min(0.36, speed / 1100 + this.sink / 42);
     const radius =
       r * (chunk ? 0.7 + this.rand() * 0.23 : 0.18 + this.rand() * 0.2);
-    if (q.mesh.geometry !== q.skin) {
-      q.mesh.geometry.dispose();
-      q.mesh.geometry = q.skin;
-      q.fractureMask = 0;
-      this.fractureDirty = true;
-    }
+    this.prepareTear(q);
     const holes = tear(q, 0, () => this.rand(), radius);
     if (!holes.length) return;
     q.hp = Math.max(0.1, q.hp - (chunk ? 0.15 : 0.034));
@@ -681,6 +681,8 @@ export class Sim {
     this.particles = [];
     this.fx.count = 0;
     this.structureContacts.clear();
+    this.scrapeLoads.clear();
+    this.splitRoof = undefined;
     for (const house of this.env.houses) house.reset();
     for (const tower of this.env.towers) tower.reset();
     for (const o of this.env.objects) {
@@ -1051,6 +1053,103 @@ export class Sim {
     q.spin.addScaledVector(torque, 5 * dt);
   }
 
+  // A roof can pass under several pivots in one encounter. Only a higher
+  // peak load can remove more support before the aircraft clears it.
+  private roofScrape(
+    building: Structure | Obstacle,
+    q: Part,
+    point: T.Vector3,
+    velocity: T.Vector3,
+  ) {
+    const local = point
+      .clone()
+      .sub(q.mesh.position)
+      .applyQuaternion(q.mesh.quaternion.clone().invert());
+    const distance = local.length();
+    if (local.y >= -0.12 * q.radius || local.y > -0.3 * distance) return false;
+
+    const depth = Math.max(0, 1 + local.y / q.radius);
+    const speed = Math.hypot(velocity.x, velocity.z);
+    const descent = Math.max(0, -velocity.y);
+    // Forward speed couples more strongly as the roof digs in. Ignore
+    // low-energy brushes and measure penetration in local hull radii.
+    const load = (speed * (0.18 + depth) + descent * 1.6 - 12) / 48;
+    const previous = this.scrapeLoads.get(building) ?? 0;
+    if (load < 0.16 || load <= previous) return true;
+    this.scrapeLoads.set(building, load);
+    q.hp = Math.max(0, q.hp - (load - previous));
+    const damage = 1 - q.hp;
+    if (!previous || damage >= 1) {
+      const normal = local.clone().normalize();
+      const pos = normal.clone().multiplyScalar(q.radius);
+      const radius = q.radius * Math.min(1.22, 0.48 + damage * 0.81);
+      this.prepareTear(q);
+      const holes = tear(q, 0, () => this.rand(), 0, { pos, normal, radius });
+      this.fragments.scatter(
+        q.mesh,
+        this.vel,
+        up,
+        Math.min(95, speed + descent),
+        radius,
+        () => this.rand(),
+        1,
+        holes,
+      );
+      this.emit(point, "spark", 18, 14);
+    }
+    if (damage >= 1) {
+      if (!("bounds" in building)) this.splitRoof = building;
+      this.splitHull(q.home.z + local.z);
+    }
+    return true;
+  }
+
+  private splitHull(z: number) {
+    // Choose the closest surviving joint. Children stay with their parent
+    // so each side has a single rigid transform and its own ground contacts.
+    const core = this.parts[0];
+    const joints = this.parts.slice(1, 5).filter((part) => !part.loose);
+    const seam = (part: Part) => {
+      const bounds = part.intact.boundingBox!;
+      return part.home.z + (part.home.z < 0 ? bounds.max.z : bounds.min.z);
+    };
+    const outer = joints.sort(
+      (a, b) => Math.abs(seam(a) - z) - Math.abs(seam(b) - z),
+    )[0];
+    if (!outer || core.loose) return;
+    this.impact = this.time || dt;
+    this.brake = false;
+    this.crashStart = this.fragments.pieces.length;
+    this.fractureDirty = true;
+    const attached = this.parts.filter((part) => !part.loose);
+    for (const leader of [core, outer]) {
+      const members: Part[] = [];
+      this.assemblies.set(leader, members);
+      const side = Math.sign(outer.home.z) * (leader === outer ? 1 : -1);
+      leader.vel
+        .copy(this.vel)
+        .add(
+          new V(0, 2 + side, side * (4 + this.p.l * 0.13)).applyQuaternion(
+            leader.mesh.quaternion,
+          ),
+        );
+      leader.spin.set(side * 0.65, side * 0.18, -side * 0.25);
+      for (const part of attached) {
+        let root = part;
+        while (root !== core && root !== outer) root = this.parts[root.parent];
+        if (root !== leader) continue;
+        part.loose = true;
+        part.hp = 0;
+        part.cohesion = 1;
+        if (part !== leader && part.mesh.visible) {
+          members.push(part);
+          this.carried.add(part);
+          this.poseMember(leader, part);
+        }
+      }
+    }
+  }
+
   private hitStructures(
     start: T.Vector3,
     end: T.Vector3,
@@ -1064,7 +1163,10 @@ export class Sim {
     const houses = this.env.houses.filter(inRange);
     const towers = this.env.towers.filter(inRange);
     for (const structure of this.structureContacts.keys()) {
-      if (!inRange(structure)) this.structureContacts.delete(structure);
+      if (!inRange(structure)) {
+        this.structureContacts.delete(structure);
+        this.scrapeLoads.delete(structure);
+      }
     }
     if (!houses.length && !towers.length) return;
 
@@ -1090,14 +1192,17 @@ export class Sim {
         };
       });
     const sphere = new T.Sphere();
-    const collide = <Panel extends ContactSurface>(structure: {
-      bounds: T.Box3;
-      panels: readonly Panel[];
-      broken: boolean;
-      strike(
-        contact: SurfaceContact<Panel>,
-      ): { position: T.Vector3; color: number }[];
-    }) => {
+    const collide = <Panel extends ContactSurface>(
+      structure: {
+        bounds: T.Box3;
+        panels: readonly Panel[];
+        broken: boolean;
+        strike(
+          contact: SurfaceContact<Panel>,
+        ): { position: T.Vector3; color: number }[];
+      },
+      house = false,
+    ) => {
       const handled = this.structureContacts.get(structure);
       let touching = false;
       let first: { q: Part; contact: SurfaceContact<Panel> } | undefined;
@@ -1145,13 +1250,21 @@ export class Sim {
           panels.add(contact.part);
           this.structureContacts.set(structure, panels);
         }
-        this.hit(q, contact.closing * 0.82, false, contact.normal);
-        if (q.loose) q.vel.multiplyScalar(0.6);
-        else this.vel.multiplyScalar(0.94);
+        const scrape =
+          house &&
+          contact.part.shape instanceof T.Triangle &&
+          this.parts.indexOf(q) < 5 &&
+          this.roofScrape(structure, q, contact.point, this.vel);
+        if (!scrape) this.hit(q, contact.closing * 0.82, false, contact.normal);
+        if (!q.loose) this.vel.multiplyScalar(0.94);
+        else if (!scrape) q.vel.multiplyScalar(0.6);
       }
-      if (!touching) this.structureContacts.delete(structure);
+      if (!touching) {
+        this.structureContacts.delete(structure);
+        this.scrapeLoads.delete(structure);
+      }
     };
-    for (const house of houses) collide(house);
+    for (const house of houses) collide(house, true);
     for (const tower of towers) collide(tower);
   }
   step(keys: string[], mx = 0, my = 0, event?: EmergencyAction) {
@@ -1388,6 +1501,7 @@ export class Sim {
         Math.abs(o.center.x - this.pos.x) < o.size.x / 2 + p.w + 170 &&
         Math.abs(o.center.z - this.pos.z) < o.size.z / 2 + p.l + 170,
     );
+    const touchingBuildings = new Set<Obstacle>();
     const wet = this.map === 3 && floor === 0;
     const supported = this.supportingGear;
     const clearance =
@@ -1592,6 +1706,31 @@ export class Sim {
             }
           }
         }
+        // The two assemblies can slide off a surviving roof at different
+        // times. Support each hull pivot only while above its footprint.
+        const roof = this.splitRoof;
+        if (
+          roof &&
+          !roof.broken &&
+          this.assemblies.has(q) &&
+          this.parts.indexOf(q) < 5
+        ) {
+          const top = roof.center.y + roof.size.y / 2;
+          for (const part of [q, ...members]) {
+            if (this.parts.indexOf(part) >= 5) continue;
+            const pivot = part.home
+              .clone()
+              .sub(q.home)
+              .applyQuaternion(m.quaternion)
+              .add(x);
+            if (
+              Math.abs(pivot.x - roof.center.x) <= roof.size.x / 2 &&
+              Math.abs(pivot.z - roof.center.z) <= roof.size.z / 2 &&
+              pivot.y >= top - part.radius
+            )
+              correction = Math.max(correction, top + part.radius - pivot.y);
+          }
+        }
         if (correction > 0) {
           if (m.visible && -q.vel.y > (water ? 45 : 32) * q.cohesion)
             this.shatter(q, -q.vel.y, up, q.vel);
@@ -1647,6 +1786,7 @@ export class Sim {
             Math.abs(x.x - o.center.x) > o.size.x / 2 + q.radius
           )
             continue;
+          touchingBuildings.add(o);
           const v = this.vel;
           const depths = [
             o.size.x / 2 + q.radius - Math.abs(x.x - o.center.x),
@@ -1660,7 +1800,19 @@ export class Sim {
             axis,
             Math.sign(x.getComponent(axis) - o.center.getComponent(axis)) || 1,
           );
-          this.hit(q, force * (o.mesh ? 0.91 : 0.19), false, normal);
+          const roof = o.center.y + o.size.y / 2;
+          let scrape = false;
+          const overlapping = this.scrapeLoads.has(o);
+          if (o.mesh && x.y > roof && this.parts.indexOf(q) < 5) {
+            const point = new T.Box3()
+              .setFromCenterAndSize(o.center, o.size)
+              .clampPoint(x, new V());
+            // The expanded box also includes empty space outside roof corners.
+            if (point.distanceToSquared(x) > q.radius ** 2) continue;
+            scrape = this.roofScrape(o, q, point, v);
+          }
+          if (!scrape)
+            this.hit(q, force * (o.mesh ? 0.91 : 0.19), false, normal);
           if (o.mesh && force > 26 && this.map !== 0) {
             o.broken = true;
             o.mesh.visible = false;
@@ -1678,11 +1830,12 @@ export class Sim {
               );
           }
           if (q.loose) {
+            if (scrape) break;
             q.vel.multiplyScalar(0.6);
             if (!q.mesh.visible)
               q.vel.setComponent(axis, q.vel.getComponent(axis) * -0.55);
             break;
-          } else this.vel.multiplyScalar(0.94);
+          } else if (!scrape || !overlapping) this.vel.multiplyScalar(0.94);
         }
       if (!q.loose && this.failed.has(q) && !q.heat && this.rand() < 0.22)
         this.emit(x, "smoke", 1, 2);
@@ -1697,6 +1850,9 @@ export class Sim {
         if (q.heat === 2 && this.rand() < 0.46) this.emit(x, "fire", 1, 6);
       }
     }
+    for (const building of this.scrapeLoads.keys())
+      if (!("bounds" in building) && !touchingBuildings.has(building))
+        this.scrapeLoads.delete(building);
     for (const [leader, members] of this.assemblies) {
       for (const member of members) {
         this.poseMember(leader, member);

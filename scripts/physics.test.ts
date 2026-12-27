@@ -1692,3 +1692,74 @@ test("terrain contact heights agree with rendered triangles on hills and shoreli
     }
   }
 });
+
+test("roof scrapes shed skin, retain support through overlap and split on a deeper strike", () => {
+  const building = airport.objects.find((o) => o.mesh)!;
+  for (const id of [0, 22]) {
+    for (const roof of [building, villageHouse]) {
+      const s = new Sim(fleet[id], 0, {
+        ...airport,
+        objects: roof === building ? [building] : [],
+        houses: roof === villageHouse ? [villageHouse] : [],
+        towers: [],
+      });
+      const core = s.parts[0];
+      const strike = (depth: number, speed: number, sink: number) => {
+        s.pos.set(
+          roof.center.x,
+          roof.center.y + roof.size.y / 2 + s.p.r * (1 - depth),
+          roof.center.z - core.home.z + speed / 90,
+        );
+        s.vel.set(0, -sink, -speed);
+        s.step([]);
+      };
+      try {
+        strike(-0.25, 80, 1);
+        assert.equal(core.skin, core.intact);
+        assert.equal(s.fragments.pieces.length, 0);
+        s.reset();
+        strike(0.04, 15, 1);
+        assert.equal(core.hp, 1);
+        assert.equal(core.skin, core.intact);
+        s.reset();
+        strike(0.35, 70, 5);
+        assert.notEqual(core.skin, core.intact);
+        assert(core.hp > 0 && core.hp < 1);
+        const chips = s.fragments.pieces.length;
+        assert(chips > 0);
+        advance(s, 8);
+        assert.equal(s.fragments.pieces.length, chips);
+        assert(s.parts.slice(0, 5).every((part) => !part.loose));
+        if (roof === building) {
+          s.pos.y += 50;
+          s.step([]);
+          strike(0.35, 70, 5);
+          assert.equal(s.assemblies.size, 2);
+        }
+        s.reset();
+        strike(0.65, 92, 9);
+        assert.equal(s.assemblies.size, 2);
+        const [front, rear] = [...s.assemblies.keys()];
+        const gap = front.mesh.position.distanceTo(rear.mesh.position);
+        advance(s, 12);
+        if (roof === building) {
+          const top = roof.center.y + roof.size.y / 2;
+          assert(front.mesh.position.y >= top && rear.mesh.position.y >= top);
+        }
+        assert(front.mesh.position.distanceTo(rear.mesh.position) > gap);
+        assert(front.mesh.quaternion.angleTo(rear.mesh.quaternion) > 0.05);
+        assert(s.parts.slice(0, 5).every((q) => q.loose && q.mesh.visible));
+        s.reset();
+        assert.equal(s.assemblies.size, 0);
+        assert.equal(s.carried.size, 0);
+        assert.equal(s.fragments.pieces.length, 0);
+        assert(
+          s.parts.every((q) => !q.loose && q.skin === q.intact && q.hp === 1),
+        );
+      } finally {
+        s.reset();
+        s.dispose();
+      }
+    }
+  }
+});
