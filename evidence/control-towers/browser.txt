@@ -1,0 +1,4 @@
+airport-north: standing breach, settled tower and aircraft debris, and keyboard restart verified
+airport-south: standing breach, settled tower and aircraft debris, and keyboard restart verified
+city: standing breach, settled tower and aircraft debris, and keyboard restart verified
+Recorded 180 gameplay frames at 30 fps. No browser errors.

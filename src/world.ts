@@ -1,4 +1,5 @@
 import { extent, segments, terrainHeight } from "./terrain";
+import { ControlTower } from "./control-tower";
 import { VillageHouse } from "./village";
 import { traffic } from "./traffic";
 import { mission } from "./history";
@@ -15,7 +16,7 @@ export function height(i: number, x: number, z: number) {
 export function world(i: number) {
   const root = new T.Group(),
     fixed = new T.Group(),
-    { box, tube, put } = builder(fixed);
+    { box, put } = builder(fixed);
   let seed = 123;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const objects: {
@@ -25,6 +26,12 @@ export function world(i: number) {
     broken: boolean;
   }[] = [];
   const houses: VillageHouse[] = [];
+  const towers: ControlTower[] = [];
+  function tower(x: number, z: number, city = false) {
+    const structure = new ControlTower(x, z, city);
+    towers.push(structure);
+    root.add(structure.root);
+  }
   function obstacle(
     x: number,
     z: number,
@@ -60,7 +67,7 @@ export function world(i: number) {
   if (c) {
     seed = 123 + i * 357;
     scenery(c, root, rand, obstacle);
-    return { root, objects, houses };
+    return { root, objects, houses, towers };
   }
   const terrain = new T.PlaneGeometry(
     extent * 2,
@@ -138,16 +145,7 @@ export function world(i: number) {
         for (let j = -4; j <= 4; j++)
           box(0x96a6b2, -146.4, 9, z + j * 9, 0.5, 18, 0.44);
       }
-      for (const z of [-105, 185]) {
-        obstacle(-96, z, 12, 46, 12, 0xd6dee4);
-        for (const [y, r, c] of [
-          [46, 13, 0x394b5b],
-          [52, 14, 0x1d394e],
-          [56, 15, 0xe1e4ec],
-        ])
-          tube(c, -96, y, z, r * 0.81, r, 5, 8).rotation.x = 0;
-        box(0xffffff, -96, 62, z, 0.7, 14, 0.7);
-      }
+      for (const z of [-105, 185]) tower(-96, z);
       for (let k = 0; k < 1100; k++)
         box(
           0x393e44,
@@ -214,10 +212,7 @@ export function world(i: number) {
     box(0x94999a, 1120, -0.1, 0, 198, 0.23, 1900);
     for (let k = -6; k <= 6; k++)
       obstacle(1075, k * 140, 70, 19, 95, 0xd6dce0, true);
-    obstacle(1150, -160, 16, 57, 16, 0xd6dee4, true);
-    tube(0x273b51, 1150, 58, -160, 19, 14, 9, 8).rotation.x = 0;
-    tube(0xe1e4ec, 1150, 64, -160, 20, 20, 3, 8).rotation.x = 0;
-    box(0xffffff, 1150, 72, -160, 1, 15, 1);
+    tower(1150, -160, true);
     for (let j = -9; j <= 8; j++) {
       const x = j * 120 + 60,
         freeway = j === 2 || j === -6;
@@ -304,7 +299,7 @@ export function world(i: number) {
   const mesh = batch(fixed);
   mesh.castShadow = false;
   root.add(mesh);
-  return { root, objects, houses, updateTraffic };
+  return { root, objects, houses, towers, updateTraffic };
 }
 export function sky(scene: T.Scene) {
   scene.background = new T.Color(0xb7d4e9);

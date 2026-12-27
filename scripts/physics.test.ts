@@ -6,6 +6,7 @@ import { Sim, emergencies, type EmergencyAction } from "../src/sim";
 import { terrainWarning } from "../src/terrain-warning";
 import { fleet } from "../src/fleet";
 import { world, height } from "../src/world";
+import { structureContact } from "../src/structure-contact";
 import { houseContact } from "../src/village";
 import { groundCorrection } from "../src/ground-contact";
 const airport = world(0);
@@ -468,6 +469,33 @@ test("detached geometry and rotated shards contact the terrain at their visible 
     shardMin = Math.min(shardMin, v.y);
   }
   assert(Math.abs(shardMin) < 0.001, `shard surface gap: ${shardMin}`);
+
+  wing.mesh.position.set(0, 8, 0);
+  wing.vel.set(4, -3, 0);
+  wing.spin.set(0.3, 0.2, 0.4);
+  advance(s, 830);
+  assert(wing.mesh.visible && shard.asleep);
+  assert(new T.Box3().setFromObject(wing.mesh, true).min.y < 0.7);
+  const rest = wing.mesh.position.clone();
+  advance(s, 60);
+  assert(wing.mesh.position.distanceTo(rest) < 1e-6);
+  const lowest = Math.min(
+    ...[wing, ...(s.assemblies.get(wing) ?? [])].map(
+      ({ mesh }) => new T.Box3().setFromObject(mesh, true).min.y,
+    ),
+  );
+  assert(Math.abs(lowest) < 0.001);
+  assert(
+    Math.abs(
+      groundCorrection(
+        s.map,
+        s.fragments.mesh.geometry,
+        shard.pos,
+        new T.Quaternion().setFromEuler(shard.rotation),
+        shard.size,
+      ),
+    ) < 0.001,
+  );
 });
 
 test("wreckage follows sloping terrain across aircraft and shards still sink in water", () => {
@@ -1381,6 +1409,169 @@ test("Airport village clears openings, debounces overlaps and restores damage on
     s.dispose();
   }
 });
+
+for (const [map, index, label] of [
+  [0, 0, "Airport north"],
+  [0, 1, "Airport south"],
+  [1, 0, "City"],
+] as const) {
+  test(`${label} control tower takes shaft and cabin damage, then topples and resets`, () => {
+    const env = world(map);
+    assert.equal(env.towers.length, map === 0 ? 2 : 1);
+    const tower = env.towers[index];
+    const light = new Sim(fleet[17], map, env);
+    const heavy = new Sim(fleet[10], map, env);
+    const stage = (
+      sim: Sim,
+      speed: number,
+      y: number,
+      lead: number,
+      offset = 0,
+    ) => {
+      sim.reset();
+      sim.pos.copy(tower.center).add(new T.Vector3(offset, y, lead));
+      sim.vel.set(0, 0, -speed);
+      sim.fuel = 0;
+    };
+    const untilDamage = (sim: Sim, limit: number) => {
+      for (let step = 0; step < limit && !tower.damageArea; step++)
+        sim.step([]);
+      assert(tower.damageArea > 0);
+    };
+    try {
+      stage(light, 47, tower.bounds.max.y + 8, 32);
+      advance(light, 85);
+      assert.equal(tower.damageArea, 0);
+
+      stage(light, 40, 22, 30);
+      untilDamage(light, 85);
+      const shaftDamage = tower.damageArea;
+      assert(shaftDamage < 30 && !tower.broken);
+      advance(light, 12);
+      assert.equal(tower.damageArea, shaftDamage);
+      assert(tower.root.getObjectByName("Tower rubble")?.visible);
+
+      stage(light, 47, tower.shaftHeight + 6, 30, 3);
+      untilDamage(light, 40);
+      assert(!tower.broken);
+      assert(
+        tower.panels.some(
+          (panel) =>
+            panel.bounds.min.y >= tower.shaftHeight &&
+            panel.fracture.remainingArea < panel.area,
+        ),
+      );
+      assert(
+        tower.panels
+          .filter((panel) => panel.bounds.min.y === 0)
+          .every((panel) => panel.fracture.remainingArea === panel.area),
+      );
+
+      stage(heavy, 260, 18, 95);
+      untilDamage(heavy, 45);
+      assert(tower.broken);
+      assert.equal(heavy.destroyed, 1);
+      const wreck = tower.root.getObjectByName("Toppling tower")!;
+      const initialHeight = wreck.position.y;
+      assert.equal(wreck.quaternion.angleTo(new T.Quaternion()), 0);
+      advance(heavy, 80);
+      assert(
+        wreck.position.y < initialHeight &&
+          wreck.quaternion.angleTo(new T.Quaternion()) > 0.1,
+      );
+      const box = new T.Box3();
+      let contactPose: T.Quaternion | undefined;
+      let rocking = 0;
+      for (let ticks = 0; ticks < 520; ticks += 5) {
+        advance(heavy, 5);
+        const ground = box.setFromObject(wreck, true).min.y;
+        assert(ground >= -1e-4, `tower ground penetration: ${ground}`);
+        if (contactPose) {
+          rocking += contactPose.angleTo(wreck.quaternion);
+          contactPose.copy(wreck.quaternion);
+        } else if (ground <= 1e-4) contactPose = wreck.quaternion.clone();
+      }
+      assert(rocking > 0.02, `tower rotation after ground contact: ${rocking}`);
+      const restingOrientation = wreck.quaternion.clone();
+      const restingPosition = wreck.position.clone();
+      advance(heavy, 90);
+      assert(wreck.position.distanceTo(restingPosition) < 1e-6);
+      assert(wreck.quaternion.angleTo(restingOrientation) < 1e-6);
+      assert(Math.abs(box.setFromObject(wreck, true).min.y) < 1e-4);
+      // The shaft and cabin both support the wreck after it rocks to rest.
+      const lowest = new T.Box3();
+      const point = new T.Vector3();
+      wreck.traverse((mesh) => {
+        if (!(mesh instanceof T.Mesh)) return;
+        const vertices = mesh.geometry.attributes.position;
+        for (let i = 0; i < vertices.count; i++) {
+          point.fromBufferAttribute(vertices, i).applyMatrix4(mesh.matrixWorld);
+          if (point.y < 0.1) lowest.expandByPoint(point);
+        }
+      });
+      assert(lowest.max.z - lowest.min.z > 12);
+      assert.equal(heavy.destroyed, 1);
+      assert(
+        env.towers.every((other) => other === tower || other.damageArea === 0),
+      );
+
+      heavy.reset();
+      assert.equal(heavy.destroyed, 0);
+      assert.equal(tower.damageArea, 0);
+      assert(!tower.broken && !tower.root.getObjectByName("Toppling tower"));
+      assert.equal(tower.root.getObjectByName("Tower rubble")?.visible, false);
+      assert(
+        tower.panels.every(
+          (panel) => panel.mesh.visible && panel.mesh.parent === tower.root,
+        ),
+      );
+    } finally {
+      heavy.reset();
+      heavy.dispose();
+      light.dispose();
+    }
+  });
+
+  test(`${label} control tower survives a glancing hit and collapses after cumulative shaft loss`, () => {
+    const env = world(map);
+    const tower = env.towers[index];
+    const front = tower.center
+      .clone()
+      .add(new T.Vector3(-3, 16, tower.shaftWidth / 2));
+    const glance = structureContact(
+      tower,
+      front.clone().add(new T.Vector3(0, 0, 0.65)),
+      front.clone().add(new T.Vector3(4, 0, 0.1)),
+      0.25,
+      new T.Vector3(80, 0, -10),
+    );
+    assert(glance && glance.load < 12);
+    tower.strike(glance);
+    assert.equal(tower.damageArea, 0);
+
+    const strikeFrom = (side: number) => {
+      const from = tower.center.clone().add(new T.Vector3(0, 16, 18 * side));
+      const target = tower.center.clone().setY(16);
+      const hit = structureContact(
+        tower,
+        from,
+        target,
+        0.25,
+        new T.Vector3(0, 0, -150 * side),
+      );
+      assert(hit);
+      tower.strike(hit);
+    };
+    try {
+      strikeFrom(1);
+      assert(tower.damageArea > 0 && !tower.broken);
+      strikeFrom(-1);
+      assert(tower.broken);
+    } finally {
+      tower.reset();
+    }
+  });
+}
 
 test("terrain contact heights agree with rendered triangles on hills and shorelines", () => {
   for (const map of [2, 3]) {
