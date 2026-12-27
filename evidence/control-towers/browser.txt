@@ -1,0 +1,4 @@
+airport-north: standing breach, grounded wreckage, and keyboard restart verified
+airport-south: standing breach, grounded wreckage, and keyboard restart verified
+city: standing breach, grounded wreckage, and keyboard restart verified
+Recorded 150 gameplay frames at 30 fps. No browser errors.

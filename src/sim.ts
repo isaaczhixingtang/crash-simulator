@@ -10,7 +10,11 @@ import { fleet, model, V, type Plane } from "./fleet";
 import { height, world } from "./world";
 import { Fragments } from "./fragments";
 import { groundCorrection } from "./ground-contact";
-import { houseContact, type HouseContact, type VillageHouse } from "./village";
+import {
+  structureContact,
+  type ContactSurface,
+  type SurfaceContact,
+} from "./structure-contact";
 import { dispose } from "./dispose";
 export const emergencies = [
   "Wing break",
@@ -58,6 +62,7 @@ const repeatableEmergencies = new Set<Emergency>([
 ]);
 const up = new V(0, 1, 0);
 export const dt = 1 / 90;
+type Structure = { bounds: T.Box3; broken: boolean };
 type Part = ReturnType<typeof model>[number];
 export const clamp = (v: number, a = -1, b = 1) => Math.min(b, Math.max(a, v));
 export class Sim {
@@ -99,7 +104,7 @@ export class Sim {
   windshearStarted = 0;
   private encounters: Encounter[] = [];
   private punctured = new Set<Part>();
-  private houseContacts = new Map<VillageHouse, Set<HouseContact["part"]>>();
+  private structureContacts = new Map<Structure, Set<ContactSurface>>();
   get encounter() {
     return this.encounters.at(-1);
   }
@@ -204,6 +209,7 @@ export class Sim {
         ...this.env,
         objects: [],
         houses: [],
+        towers: [],
       });
       this.addCabin();
       aircraft.addCabin();
@@ -652,8 +658,9 @@ export class Sim {
     this.rubble.count = 0;
     this.particles = [];
     this.fx.count = 0;
-    this.houseContacts.clear();
+    this.structureContacts.clear();
     for (const house of this.env.houses) house.reset();
+    for (const tower of this.env.towers) tower.reset();
     for (const o of this.env.objects) {
       o.broken = false;
       if (o.mesh) o.mesh.visible = true;
@@ -986,23 +993,22 @@ export class Sim {
       }
     }
   }
-  private hitVillage(
+  private hitStructures(
     start: T.Vector3,
     end: T.Vector3,
     before: T.Quaternion,
     after: T.Quaternion,
   ) {
-    const houses = this.env.houses;
-    if (!houses.length) return;
     const reach = Math.max(this.p.w, this.p.l) / 2 + 5;
     const area = new T.Box3().setFromPoints([start, end]).expandByScalar(reach);
-    const nearby = houses.filter(
-      (house) => !house.broken && area.intersectsBox(house.bounds),
-    );
-    for (const house of this.houseContacts.keys()) {
-      if (!nearby.includes(house)) this.houseContacts.delete(house);
+    const inRange = (structure: Structure) =>
+      !structure.broken && area.intersectsBox(structure.bounds);
+    const houses = this.env.houses.filter(inRange);
+    const towers = this.env.towers.filter(inRange);
+    for (const structure of this.structureContacts.keys()) {
+      if (!inRange(structure)) this.structureContacts.delete(structure);
     }
-    if (!nearby.length) return;
+    if (!houses.length && !towers.length) return;
 
     // Include rotation at each part and use the position before ground correction.
     const inverse = after.clone().invert();
@@ -1026,17 +1032,24 @@ export class Sim {
         };
       });
     const sphere = new T.Sphere();
-    for (const house of nearby) {
-      const handled = this.houseContacts.get(house);
+    const collide = <Panel extends ContactSurface>(structure: {
+      bounds: T.Box3;
+      panels: readonly Panel[];
+      broken: boolean;
+      strike(
+        contact: SurfaceContact<Panel>,
+      ): { position: T.Vector3; color: number }[];
+    }) => {
+      const handled = this.structureContacts.get(structure);
       let touching = false;
-      let first: { q: Part; contact: HouseContact } | undefined;
+      let first: { q: Part; contact: SurfaceContact<Panel> } | undefined;
       for (const { q, from, to, velocity, bounds } of sweeps) {
-        if (q.loose || !bounds.intersectsBox(house.bounds)) continue;
+        if (q.loose || !bounds.intersectsBox(structure.bounds)) continue;
         sphere.center.copy(to);
         sphere.radius = q.radius;
-        touching ||= house.bounds.intersectsSphere(sphere);
-        const contact = houseContact(
-          house,
+        touching ||= structure.bounds.intersectsSphere(sphere);
+        const contact = structureContact<Panel>(
+          structure,
           from,
           to,
           q.radius,
@@ -1057,8 +1070,8 @@ export class Sim {
         // Keep the strike latched against the original footprint even when
         // the first contact opens a gap. Standing panels can still hit the plane.
         if (!handled) {
-          const removed = house.strike(contact);
-          if (house.broken) this.destroyed++;
+          const removed = structure.strike(contact);
+          if (structure.broken) this.destroyed++;
           for (const panel of removed) {
             this.emit(
               panel.position,
@@ -1070,19 +1083,24 @@ export class Sim {
           }
         }
         if (touching) {
-          const panels = handled ?? new Set<HouseContact["part"]>();
+          const panels = handled ?? new Set<ContactSurface>();
           panels.add(contact.part);
-          this.houseContacts.set(house, panels);
+          this.structureContacts.set(structure, panels);
         }
         this.hit(q, contact.closing * 0.82, false, contact.normal);
         if (q.loose) q.vel.multiplyScalar(0.6);
         else this.vel.multiplyScalar(0.94);
       }
-      if (!touching) this.houseContacts.delete(house);
-    }
+      if (!touching) this.structureContacts.delete(structure);
+    };
+    for (const house of houses) collide(house);
+    for (const tower of towers) collide(tower);
   }
   step(keys: string[], mx = 0, my = 0, event?: EmergencyAction) {
-    const flightStart = this.env.houses.length ? this.pos.clone() : undefined;
+    const flightStart =
+      this.env.houses.length || this.env.towers.length
+        ? this.pos.clone()
+        : undefined;
     const attitudeStart = flightStart
       ? new T.Quaternion().setFromEuler(
           new T.Euler(this.pitch, this.yaw, this.roll, "YXZ"),
@@ -1127,6 +1145,7 @@ export class Sim {
     if (down("f") && !flapAsymmetry) this.flaps = !this.flaps;
     const flapOn = (side: number) => (flapAsymmetry ? side === 1 : this.flaps);
     this.time += dt;
+    for (const tower of this.env.towers) tower.step(dt);
     this.burst = Math.max(0, this.burst - dt);
     this.throttle = clamp(
       this.throttle + (down("w") - down("s")) * dt * 0.46,
@@ -1419,7 +1438,7 @@ export class Sim {
       }
     }
     if (flightStart && flightEnd && attitudeStart)
-      this.hitVillage(flightStart, flightEnd, attitudeStart, rot);
+      this.hitStructures(flightStart, flightEnd, attitudeStart, rot);
     if (controlled) {
       for (const q of this.parts) {
         if (q.loose || !q.mesh.visible) continue;

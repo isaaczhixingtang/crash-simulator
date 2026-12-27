@@ -30,6 +30,7 @@ export class VillageFracture {
   readonly initialArea: number;
   remainingArea: number;
   readonly faces: CollisionFace[] = [];
+  private outline: Polygon;
   private pieces: Polygon[];
 
   constructor(
@@ -45,8 +46,9 @@ export class VillageFracture {
     this.v = v;
     this.normal = normal;
     this.thickness = thickness;
-    this.pieces = [corners.map((corner) => this.project(corner))];
-    this.initialArea = this.remainingArea = area(this.pieces[0]);
+    this.outline = corners.map((corner) => this.project(corner));
+    this.pieces = [this.outline];
+    this.initialArea = this.remainingArea = area(this.outline);
   }
 
   private project(point: T.Vector3) {
@@ -65,6 +67,48 @@ export class VillageFracture {
         );
       }),
     );
+  }
+
+  // These two operations use the local height on a vertical wall.
+  widthAt(height: number) {
+    let width = 0;
+    for (const polygon of this.pieces) {
+      let left = Infinity;
+      let right = -Infinity;
+      for (const [index, a] of polygon.entries()) {
+        const b = polygon[(index + 1) % polygon.length];
+        if (a.y > height === b.y > height) continue;
+        const x = a.x + ((height - a.y) / (b.y - a.y)) * (b.x - a.x);
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+      }
+      if (left < right) width += right - left;
+    }
+    return width;
+  }
+
+  splitAt(height: number) {
+    const a = new T.Vector2(0, height);
+    const b = new T.Vector2(1, height);
+    return [-1, 1].map((side) => {
+      const section = new VillageFracture(
+        this.origin,
+        this.u,
+        this.v,
+        this.normal,
+        this.thickness,
+        [],
+      );
+      section.outline = this.outline;
+      section.pieces = this.pieces
+        .map((polygon) => clip(polygon, a, b, side))
+        .filter((polygon) => polygon.length >= 3 && area(polygon) > epsilon);
+      section.remainingArea = section.pieces.reduce(
+        (total, polygon) => total + area(polygon),
+        0,
+      );
+      return section;
+    });
   }
 
   cut(point: T.Vector3, radius: number, direction: T.Vector3, seed: number) {
@@ -116,7 +160,7 @@ export class VillageFracture {
     return true;
   }
 
-  mesh(color: number, masonry: boolean) {
+  mesh(color: number, masonry: boolean, closeOutline = true) {
     this.faces.length = 0;
     const vertices: number[] = [];
     const colors: number[] = [];
@@ -156,6 +200,20 @@ export class VillageFracture {
         const next = (index + 1) % polygon.length;
         const b = polygon[next];
         if (a.distanceToSquared(b) < epsilon) continue;
+        // Tower panels share their exterior edges with adjoining faces.
+        // Only newly exposed edges need a return through the wall thickness.
+        if (
+          !closeOutline &&
+          this.outline.some((start, index) => {
+            const end = this.outline[(index + 1) % this.outline.length];
+            const edge = end.clone().sub(start);
+            return (
+              Math.abs(edge.cross(a.clone().sub(start))) < epsilon &&
+              Math.abs(edge.cross(b.clone().sub(start))) < epsilon
+            );
+          })
+        )
+          continue;
         const tint = material
           .clone()
           .multiplyScalar(0.86 + 0.14 * Math.sin(a.x * 4.1 + b.y * 3.2));
