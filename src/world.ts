@@ -1,4 +1,5 @@
 import { extent, segments, terrainHeight } from "./terrain";
+import { VillageHouse } from "./village";
 import { traffic } from "./traffic";
 import { mission } from "./history";
 import { elevation, scenery } from "./locations";
@@ -23,6 +24,7 @@ export function world(i: number) {
     mesh?: ReturnType<typeof batch>;
     broken: boolean;
   }[] = [];
+  const houses: VillageHouse[] = [];
   function obstacle(
     x: number,
     z: number,
@@ -58,7 +60,7 @@ export function world(i: number) {
   if (c) {
     seed = 123 + i * 357;
     scenery(c, root, rand, obstacle);
-    return { root, objects };
+    return { root, objects, houses };
   }
   const terrain = new T.PlaneGeometry(
     extent * 2,
@@ -167,26 +169,19 @@ export function world(i: number) {
               h = 6 + rand() * 4,
               z = k * 60 + rand() * 14,
               cx = x + dir * 28;
-            box(0xdacdb6, cx, h / 2, z, 21, h, 16);
-            const roof = put(
-              new T.ConeGeometry(1, 6, 4),
-              [0xb04c33, 0x794342, 0x4d6171][Math.abs(k) % 3],
-              cx,
-              h + 3,
-              z,
+            houses.push(
+              new VillageHouse(
+                cx,
+                z,
+                h,
+                -dir,
+                [0xb04c33, 0x794342, 0x4d6171][Math.abs(k) % 3],
+              ),
             );
-            roof.geometry.rotateY(Math.PI / 4).scale(17, 1, 13);
-            box(0x69452d, cx - dir * 10.6, 2, z, 0.3, 4, 2);
-            for (const dz of [-5, 5])
-              box(0x34556d, cx, h * 0.55, z + dz, 21.3, 2.4, 3);
             box(0xc6baa0, x + dir * 11, 0.02, z, 12, 0.04, 4);
-            objects.push({
-              center: new V(cx, (h + 3) / 2, z),
-              size: new V(21, h + 3, 16),
-              broken: false,
-            });
           }
         }
+      VillageHouse.render(root, houses);
       for (let j = 0; j < 2200; j++) {
         const side = rand() < 0.5 ? -1 : 1,
           offset = rand() * 1300 - 60,
@@ -309,7 +304,7 @@ export function world(i: number) {
   const mesh = batch(fixed);
   mesh.castShadow = false;
   root.add(mesh);
-  return { root, objects, updateTraffic };
+  return { root, objects, houses, updateTraffic };
 }
 export function sky(scene: T.Scene) {
   scene.background = new T.Color(0xb7d4e9);

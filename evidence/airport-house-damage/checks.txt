@@ -1,0 +1,45 @@
+$ tsx --test --test-name-pattern="Airport village" scripts/physics.test.ts
+✔ Airport village damage increases independently with forward speed and descent rate (359.929792ms)
+✔ Airport village near misses leave the house intact and grazing transfers less load (66.959083ms)
+✔ Airport village clears openings, debounces overlaps and restores damage on reset (826.642584ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2776.783792
+
+> crash-simulator@0.0.0 typecheck
+> tsc -b
+
+
+> crash-simulator@0.0.0 lint
+> oxlint
+
+
+> crash-simulator@0.0.0 build
+> tsc -b && vite build
+
+vite v8.4.6 building client environment for production...
+transforming...
+✓ 2273 modules transformed.
+rendering chunks...
+
+✓ built in 1.64s
+
+$ GAME_URL=http://127.0.0.1:5298 node scripts/village-capture.mjs
+The keyboard-flown 737 breached the target house, which remained standing. Replay reproduced the fracture areas. Restart restored every house.
+Controlled impacts showed a jagged wall breach and collapse under extreme load. Browser logged no errors.
+Recorded 73 frames at 15 fps.
+
+$ npm test
+ℹ tests 87
+ℹ suites 0
+ℹ pass 87
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 56369.976708
