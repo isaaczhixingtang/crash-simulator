@@ -678,7 +678,7 @@ test("emergencies are unavailable after losing their required components or fuel
   assert(!s.target("Fuel leak") && !s.target("Total engine failure"));
 });
 
-test("detached cockpit rejects every pilot command and retains passive flight until impact", () => {
+test("cockpit loss causes gradual descent and impact while rejecting pilot commands", () => {
   const s = fresh();
   for (const source of ["menu", "damage"] as const) {
     function fly(commands: boolean) {
@@ -692,7 +692,8 @@ test("detached cockpit rejects every pilot command and retains passive flight un
         ? ["w", "b", "arrowdown", "arrowright", "q", "g", "f"]
         : [];
       const trace = [];
-      for (let i = 0; i < 630; i++) {
+      const startHeight = s.pos.y;
+      for (let i = 0; i < 5400 && !s.parts[0].loose; i++) {
         s.step(
           keys,
           commands ? 0.9 : 0,
@@ -701,6 +702,10 @@ test("detached cockpit rejects every pilot command and retains passive flight un
         );
         assert(s.controlsLost && !s.brake && s.gear && !s.flaps);
         assert.equal(s.throttle, 0.66);
+        if (i === 89) {
+          assert(s.pos.y < startHeight, `${source}: descending after one second`);
+          assert(s.pos.y > startHeight - 10, `${source}: descent is gradual`);
+        }
         trace.push([
           s.pos.toArray(),
           s.vel.toArray(),
@@ -710,9 +715,8 @@ test("detached cockpit rejects every pilot command and retains passive flight un
           s.parts[0].loose,
         ]);
       }
-      assert(s.pos.z < -100 && s.impact);
-      if (source === "menu")
-        assert(s.parts[0].loose || s.ground || s.pos.y < 15);
+      assert(s.pos.z < -100 && s.parts[0].loose && s.pos.y < 15, `${source}: ground impact`);
+      assert(s.time > 5 && s.time < 60, `${source}: eventual impact`);
       return trace;
     }
     assert.deepEqual(fly(true), fly(false));
@@ -728,7 +732,7 @@ test("terrain lookahead warns before flat impact and suppresses post-impact aler
   s.trigger("Cockpit separation");
   let sink = 0;
   let terrain = 0;
-  while (!s.impact && s.time < 10) {
+  while (!s.impact && s.time < 60) {
     s.step([]);
     const warning = terrainWarning(s);
     if (warning === "sink" && !sink) sink = s.time;

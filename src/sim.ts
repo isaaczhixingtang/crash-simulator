@@ -258,7 +258,6 @@ export class Sim {
         break;
       case "Cockpit separation":
         this.detach(q, 48, new V(0, 0, 0));
-        this.pitch -= 0.13;
         break;
       case "Tail separation":
         this.detach(q, 44, new V(0, 0, 0));
@@ -1252,6 +1251,7 @@ export class Sim {
             2 -
             (this.stall ? 0.28 : 0) +
             (turbulence ? 0.44 * Math.sin(this.time * 8.3) : 0) -
+            (this.controlsLost ? (this.pitch + 0.04) * 0.3 : 0) -
             (this.ground && !elevator ? this.pitch * 6 : 0)),
       -1.4,
       1.4,
@@ -1350,7 +1350,8 @@ export class Sim {
       this.vel.z = -Math.cos(this.yaw) * next;
     }
     const lift =
-      (clamp((speed / vs) ** 2, 0, 1) * Math.cos(this.roll) * wings.length) / 6;
+      (clamp((speed / vs) ** 2, 0, 1) * Math.cos(this.roll) * wings.length *
+        (this.controlsLost ? 0.85 : 1)) / 6;
     this.vel.y +=
       dt *
       ((Math.sin(this.pitch) * speed - this.vel.y) * 1.95 * Math.max(0, lift) -
@@ -1386,6 +1387,7 @@ export class Sim {
             : 1);
     const controlled =
       !wet &&
+      !this.controlsLost &&
       !this.parts[0].loose &&
       (!supported || this.belly) &&
       this.vel.y >= -12 &&
@@ -1413,6 +1415,7 @@ export class Sim {
     if (
       !wet &&
       !skid &&
+      !this.controlsLost &&
       supported &&
       this.pos.y <= floor + p.r * 2.7 &&
       this.vel.y >= -12 &&
