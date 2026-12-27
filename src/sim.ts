@@ -211,6 +211,11 @@ export class Sim {
         houses: [],
         towers: [],
       });
+      // Encounter aircraft arrive in flight regardless of the player's spawn.
+      aircraft.ground = false;
+      aircraft.gear = false;
+      aircraft.gearProgress = 0;
+      aircraft.throttle = 0.66;
       this.addCabin();
       aircraft.addCabin();
       for (const { hinge } of aircraft.gearDoors) hinge.visible = false;
@@ -646,6 +651,14 @@ export class Sim {
     });
     this.pos.set(0, this.map === 1 ? 115 : 90, 0);
     this.vel.set(0, 0, -this.p.stall * 1.72);
+    if (this.map === 0 && !mission(this.map)) {
+      this.pos.set(0, this.p.r * 2.7, 1900);
+      this.vel.set(0, 0, 0);
+      this.throttle = 0;
+      this.gear = true;
+      this.gearProgress = 1;
+      this.ground = true;
+    }
     this.events.clear();
     this.failed.clear();
     this.impactSpin.setScalar(0);
@@ -683,7 +696,8 @@ export class Sim {
       q.heat = 0;
       q.hp = 1;
       q.mesh.material.color.set(0xffffff);
-      q.mesh.visible = q.kind !== "gear";
+      q.mesh.visible = q.kind !== "gear" || this.gearProgress === 1;
+      if (q.rotor) q.rotor.rotation.z = 0;
       q.mesh.position.copy(q.home).add(this.pos);
       q.mesh.rotation.set(0, 0, 0);
       q.mesh.scale.set(1, 1, 1);
@@ -1163,6 +1177,9 @@ export class Sim {
       if (hazard === "pylons") this.roll -= 0.012 * dt;
     }
     if (event) this.trigger(event);
+    for (const q of this.parts)
+      if (q.rotor && !q.loose && !this.failed.has(q) && this.fuel > 0 && this.throttle > 0)
+        q.rotor.rotation.z += dt * (8 + 25 * this.throttle);
     this.updateFractures();
     const pilot = !this.controlsLost,
       down = (k: string) => Number(pilot && keys.includes(k)),
