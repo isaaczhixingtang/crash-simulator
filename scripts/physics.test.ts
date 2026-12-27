@@ -29,7 +29,7 @@ class Sim extends FlightSim {
 }
 const airport = world(0);
 test("airport starts and resets stationary with gear down; powered rotors stop on failure", () => {
-  for (const id of [0, 2, 13, 17, 21]) {
+  for (const id of [0, 2, 13, 17, 21, 26]) {
     const s = new FlightSim(fleet[id], 0, airport);
     assert.equal(s.pos.z, 1900);
     assert.equal(s.vel.length(), 0);
@@ -58,8 +58,8 @@ const fresh = () => new Sim(fleet[0], 0, airport);
 function advance(s: Sim, n: number, keys: string[] = []) {
   for (let i = 0; i < n; i++) s.step(keys);
 }
-test("26 unique aircraft launch level with correct engine and gear counts, then climb", () => {
-  assert.equal(new Set(fleet.map((a) => a.name)).size, 26);
+test("27 unique aircraft launch level with correct engine and gear counts, then climb", () => {
+  assert.equal(new Set(fleet.map((a) => a.name)).size, 27);
   for (const p of fleet) {
     const s = new Sim(p, 0, airport);
     assert.equal(
@@ -954,8 +954,41 @@ test("landing gear doors, extension, reversal, jam and reset", () => {
   }
 });
 
+test("Il-62 rotates from the runway, retracts gear and loses each aft engine independently", () => {
+  const p = fleet[26];
+  assert.equal(p.name, "Ilyushin Il-62");
+  assert.equal(p.type, "Commercial");
+  const s = new FlightSim(p, 0, airport);
+  const engines = s.parts.filter((part) => part.kind === "engine");
+  assert.deepEqual(engines.map((part) => part.side), [-1, -1, 1, 1]);
+  assert.equal(new Set(engines.map((part) => part.home.x)).size, 4);
+  for (const engine of engines) {
+    assert(engine.home.z > p.l / 4 && engine.parent === 3 && engine.rotor);
+    s.hit(engine, 31);
+    assert(engine.loose && s.runningEngines === 3);
+    assert(engines.every((part) => part === engine || part.hp === 1));
+    s.reset();
+  }
+  const takeoff = () => {
+    for (let i = 0; i < 1100; i++) s.step(["w"]);
+    assert(s.ground && -s.vel.z > p.stall);
+    for (let i = 0; i < 50; i++) s.step(["w", "arrowdown"]);
+    assert(!s.ground);
+    s.step(["g"]);
+    for (let i = 0; i < 350; i++) s.step([]);
+    assert(s.pos.y > 50 && s.gearProgress === 0);
+    s.trigger("Engine failure");
+    assert.equal(s.runningEngines, 3);
+    return s.pos.toArray();
+  };
+  const position = takeoff();
+  s.reset();
+  assert.deepEqual(takeoff(), position);
+  s.dispose();
+});
+
 test("four trijets have independent wing or aft engines and a centre engine attached to the tail", () => {
-  for (const p of fleet.slice(22)) {
+  for (const p of fleet.slice(22, 26)) {
     const s = new Sim(p, 0, airport);
     const engines = s.parts.filter((q) => q.kind === "engine");
     assert.deepEqual(

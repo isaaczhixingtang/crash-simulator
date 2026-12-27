@@ -56,6 +56,7 @@ const rows: [
   ["McDonnell Douglas MD-11", 61.2, 51.7, 6.02, 3, 77, 263, "Commercial", 0.32],
   ["Lockheed L-1011 TriStar", 54.2, 47.3, 5.97, 3, 70, 249, "Commercial", 0.29],
   ["Boeing 727", 46.7, 32.9, 3.76, 3, 67, 247, "Commercial", 0.34],
+  ["Ilyushin Il-62", 53.12, 43.2, 3.75, 4, 72, 250, "Commercial", 0.35],
 ];
 export const fleet = rows.map(
   ([name, l, w, d, n, stall, max, type, sweep], id) => ({
@@ -184,6 +185,7 @@ const factoryPaint = [
   [0xf5f2ee, 0x462569, 0xf18c2f],
   [0xf1ede6, 0x007e85, 0xd6ad62],
   [0xeceff2, 0xa52b38, 0x243865],
+  [0xf6f4ea, 0x145098, 0xd23e32],
 ];
 
 export function factoryLivery(id: number): Livery {
@@ -199,7 +201,8 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
     prop = [13, 17, 18, 21].includes(id),
     small = id === 17 || id === 18,
     high = [13, 14, 15, 17].includes(id),
-    rear = [12, 19, 20, 25].includes(id),
+    il62 = id === 26,
+    rear = il62 || [12, 19, 20, 25].includes(id),
     delta = id === 7;
   const [white, blue, accent] =
     livery?.paint ??
@@ -572,7 +575,8 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
           );
         }
         if (!small && p.type !== "Cargo" && id !== 21) {
-          const stride = (r * (rear && id !== 25 ? 0.65 : 0.34)) / l;
+          const stride =
+            (r * (rear && p.type !== "Commercial" ? 0.65 : 0.34)) / l;
           const decks = id === 3 ? [1.43, 0.97] : [1.43];
           for (const deck of decks)
             for (
@@ -995,7 +999,11 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
         ]);
     }
     const twin = [9, 10, 11, 12, 15].includes(id);
-    const ty = [14, 19, 20, 25].includes(id) ? r * 3.23 : r * 0.39;
+    const ty = il62
+      ? r * 3.72
+      : [14, 19, 20, 25].includes(id)
+        ? r * 3.23
+        : r * 0.39;
     // Concorde's split elevons share the original stabilizer damage slots.
     const stabilizerSkin = foil(
       (f) =>
@@ -1010,7 +1018,7 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
           : [
               s * w * (id === 12 ? 0.235 : 0.191) * f,
               ty + r * 0.39 * f,
-              l * ((id === 25 ? 0.463 : 0.393) + 0.073 * f),
+              l * ((il62 ? 0.457 : id === 25 ? 0.463 : 0.393) + 0.073 * f),
               l * (0.128 - 0.092 * f),
               r * (0.23 - 0.164 * f),
             ],
@@ -1123,7 +1131,7 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
           : jet
             ? s * (n === 1 ? 0 : 0.69 * r)
             : rear
-              ? s * r * (id === 12 ? 1.75 : 1.46)
+              ? s * r * (il62 ? 1.57 + k * 1.03 : id === 12 ? 1.75 : 1.46)
               : delta
                 ? s * w * (0.26 + 0.124 * k)
                 : (s * w * f) / 2;
@@ -1143,7 +1151,7 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
           : jet
             ? 0.375 * l
             : rear
-              ? (id === 12 ? 0.224 : 0.29) * l
+              ? (il62 ? 0.316 : id === 12 ? 0.224 : 0.29) * l
               : delta
                 ? 0.193 * l
                 : pos(f) - (prop ? 0.09 * l : chord(f) * 0.43 + r * 0.32);
@@ -1156,7 +1164,9 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
             : id === 12
               ? 0.69
               : rear
-                ? 0.52
+                ? il62
+                  ? 0.44
+                  : 0.52
                 : prop
                   ? 0.395
                   : n >= 4
@@ -1184,6 +1194,7 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
         result.position.set(cx, cy, 0);
         return result;
       }
+      const axialScale = il62 ? 1.95 : 1;
       function nacelle(
         profile: [number, number][],
         color: number,
@@ -1193,7 +1204,8 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
         put(
           new T.LatheGeometry(
             profile.map(
-              ([radial, axial]) => new T.Vector2(radial * a, axial * a),
+              ([radial, axial]) =>
+                new T.Vector2(radial * a, axial * a * axialScale),
             ),
             36,
           ),
@@ -1548,7 +1560,7 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
           0x212c33,
           x,
           y,
-          z + a * 1.44,
+          z + a * 1.44 * axialScale,
           a * 0.43,
           a * 0.42,
           a * 0.035,
@@ -1559,7 +1571,7 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
           0x293641,
           x,
           y,
-          z - a * 0.27,
+          z - a * 0.27 * axialScale,
           a * 0.817,
           a * 0.817,
           a * 0.04,
@@ -1575,7 +1587,7 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
             return new V(
               x + Math.sin(phi) * distance,
               y + Math.cos(phi) * distance,
-              z + a * (-0.63 + 0.19 * v + 0.13 * u),
+              z + a * axialScale * (-0.63 + 0.19 * v + 0.13 * u),
             );
           };
           put(
