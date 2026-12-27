@@ -1,3 +1,4 @@
+import { loadLivery, type Livery } from "./livery";
 import { Cabin } from "./cabin";
 import { AirContact, intercept } from "./midair";
 import { mission } from "./history";
@@ -69,6 +70,7 @@ export class Sim {
   p: Plane;
   map: number;
   parts: Part[];
+  readonly livery: Livery | undefined;
   env: ReturnType<typeof world>;
   root = new T.Group();
   pos = new V();
@@ -532,10 +534,16 @@ export class Sim {
     type: string;
     tint?: number;
   }[] = [];
-  constructor(p: Plane, map: number, env = world(map)) {
+  constructor(
+    p: Plane,
+    map: number,
+    env = world(map),
+    livery: Livery | null | undefined = mission(map) ? undefined : loadLivery(p.id),
+  ) {
     this.p = p;
     this.map = map;
-    this.parts = model(p, mission(map));
+    this.livery = mission(map) ? undefined : livery ?? undefined;
+    this.parts = model(p, mission(map), this.livery);
     this.env = env;
     for (const part of this.parts.filter((q) => q.kind === "gear")) {
       for (const side of [-1, 1]) {

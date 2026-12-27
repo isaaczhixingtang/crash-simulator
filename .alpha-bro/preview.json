@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "default": "game",
+  "plans": [
+    {
+      "services": [
+        {
+          "id": "game",
+          "dev_cmd": "npm run dev -- --host 127.0.0.1 --port 5173 --strictPort",
+          "port": 5173,
+          "cwd": ".",
+          "depends_on": []
+        }
+      ],
+      "name": "game"
+    }
+  ]
+}
