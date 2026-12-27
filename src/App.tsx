@@ -65,6 +65,25 @@ const scenarios = {
     TriangleAlert,
     "Add repeated jolts in pitch, roll and vertical speed",
   ],
+  "Trim runaway": [Plane, "Counter a steady nose-down pull in flight"],
+  "Hydraulic pressure loss": [
+    TriangleAlert,
+    "Fly with weaker pitch, roll and yaw controls",
+  ],
+  "Wing icing": [Plane, "Lose lift as ice builds and stall speed rises"],
+  "Crosswind gust": [Plane, "Drift sideways for three seconds in flight"],
+  "Brake failure": [TriangleAlert, "Lose most wheel braking on the ground"],
+  "Main tire blowout": [TriangleAlert, "Pull to one side during a runway roll"],
+  "Throttle stuck": [Fan, "Lock the throttle at its current setting"],
+  "Flaps jammed": [Plane, "Freeze both flaps in their current position"],
+  "Airspeed indicator failure": [
+    TriangleAlert,
+    "Lose the speed reading on the HUD",
+  ],
+  "Compressor surge": [
+    Fan,
+    "Lose thrust on one powered engine for two seconds",
+  ],
   Windshear: [
     TriangleAlert,
     "Fly through five seconds of airspeed loss and downdraft",
@@ -121,7 +140,7 @@ function App() {
     play = g?.playing,
     flight = mission(map),
     activeEmergencies = [...(s?.events ?? [])].filter(
-      (event) => event !== "Midair Collision",
+      (event) => event !== "Midair Collision" && s?.active(event),
     );
   const drawing = g?.painting ?? false;
   const editorOpen = editing && !play && !g?.catalog && !flight;
@@ -576,11 +595,11 @@ function App() {
                   <div>
                     Speed
                     <strong>
-                      {Math.round(
-                        (s.parts[0].loose ? s.parts[0].vel : s.vel).length() *
-                          1.944,
-                      )}{" "}
-                      kt
+                      {s.events.has("Airspeed indicator failure")
+                        ? "INOP"
+                        : Math.round(
+                            (s.parts[0].loose ? s.parts[0].vel : s.vel).length() * 1.944,
+                          ) + " kt"}
                     </strong>
                   </div>
                   <div>

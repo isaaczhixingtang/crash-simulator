@@ -581,10 +581,10 @@ test("wreckage follows sloping terrain across aircraft and shards still sink in 
 });
 
 test("eleven new emergencies affect flight and replay across fleet layouts", () => {
-  assert.equal(emergencies.length, 17);
+  assert.equal(emergencies.length, 27);
   for (const id of [0, 8, 13, 15, 17, 19]) {
     const s = new Sim(fleet[id], 0, airport);
-    for (const event of emergencies.slice(5)) {
+    for (const event of emergencies.slice(5, 17)) {
       if (event === "Midair Collision") continue;
       function fly() {
         s.step([], 0, 0, event);
@@ -659,6 +659,132 @@ test("eleven new emergencies affect flight and replay across fleet layouts", () 
       s.reset();
     }
   }
+});
+
+for (const event of emergencies.slice(17)) {
+  test(`${event} affects gameplay, replays exactly and resets`, () => {
+    const runway = event === "Brake failure" || event === "Main tire blowout";
+    for (const id of [0, 8, 17]) {
+      const s = runway
+        ? new FlightSim(fleet[id], 0, airport)
+        : new Sim(fleet[id], 0, airport);
+      function fly(fault: boolean) {
+        s.reset();
+        assert(!s.events.size && !s.active(event));
+        if (runway) {
+          assert(!s.target("Main tire blowout"));
+          s.vel.z = -32;
+        }
+        if (event === "Flaps jammed") s.step(["f"]);
+        assert(s.target(event), event);
+        const keys = runway
+          ? event === "Brake failure"
+            ? ["b"]
+            : []
+          : event === "Hydraulic pressure loss"
+            ? ["arrowdown", "arrowleft", "q"]
+            : event === "Throttle stuck"
+              ? ["s"]
+              : [];
+        s.step(
+          event === "Flaps jammed" ? ["f"] : keys,
+          0,
+          0,
+          fault ? event : undefined,
+        );
+        advance(s, 44, keys);
+        assert.equal(s.active(event), fault);
+        if (fault) assert(!s.target(event));
+        return {
+          pos: s.pos.toArray(),
+          vel: s.vel.toArray(),
+          speed: s.vel.length(),
+          pitch: s.pitch,
+          roll: s.roll,
+          yaw: s.yaw,
+          throttle: s.throttle,
+          flaps: s.flaps,
+        };
+      }
+      const normal = fly(false);
+      const result = fly(true);
+      assert.deepEqual(fly(true), result);
+      switch (event) {
+        case "Trim runaway":
+          assert(s.pitch < -0.03);
+          advance(s, 45, ["arrowdown"]);
+          assert(s.pitch > 0);
+          break;
+        case "Hydraulic pressure loss":
+          for (const axis of ["pitch", "roll", "yaw"] as const)
+            assert(s[axis] > 0 && s[axis] < normal[axis]);
+          break;
+        case "Wing icing":
+          assert(s.pos.y < normal.pos[1]);
+          s.vel.set(0, 0, -s.p.stall * 1.1);
+          s.step([]);
+          assert(!s.stall);
+          advance(s, 400);
+          s.vel.set(0, 0, -s.p.stall * 1.1);
+          s.step([]);
+          assert(s.stall);
+          break;
+        case "Crosswind gust": {
+          assert(s.pos.x > 1);
+          advance(s, 230);
+          const x = s.pos.x;
+          advance(s, 45);
+          assert(!s.active(event) && Math.abs(s.pos.x - x) < 0.001);
+          break;
+        }
+        case "Brake failure":
+          assert(result.speed > normal.speed + 5);
+          break;
+        case "Main tire blowout":
+          assert(result.speed < normal.speed && Math.abs(s.pos.x) > 0.1);
+          break;
+        case "Throttle stuck":
+          assert(s.throttle === 0.66 && normal.throttle < s.throttle);
+          break;
+        case "Flaps jammed":
+          assert(s.flaps && !normal.flaps && !s.target("Flap asymmetry"));
+          break;
+        case "Airspeed indicator failure":
+          assert.deepEqual(result, normal);
+          break;
+        case "Compressor surge":
+          assert(result.speed < normal.speed);
+          advance(s, 140);
+          assert(!s.active(event) && s.runningEngines === s.p.n);
+          const speed = s.vel.length();
+          advance(s, 30);
+          assert(s.vel.length() > speed);
+          break;
+      }
+      s.reset();
+      assert.deepEqual(fly(false), normal);
+      s.dispose();
+    }
+  });
+}
+
+test("new emergencies require the right flight phase and working components", () => {
+  const s = new FlightSim(fleet[0], 0, airport);
+  assert(
+    !s.target("Crosswind gust") &&
+      !s.target("Wing icing") &&
+      !s.target("Trim runaway"),
+  );
+  assert(!s.target("Compressor surge"));
+  s.trigger("Flap asymmetry");
+  assert(!s.target("Flaps jammed"));
+  s.trigger("Total engine failure");
+  assert(!s.target("Throttle stuck"));
+  s.ground = false;
+  assert(!s.target("Main tire blowout") && !s.target("Brake failure"));
+  s.trigger("Elevator jam");
+  assert(!s.target("Trim runaway"));
+  s.dispose();
 });
 
 test("emergencies are unavailable after losing their required components or fuel", () => {

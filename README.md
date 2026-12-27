@@ -25,7 +25,7 @@ For a [belly landing](evidence/trijets/belly-landing.mp4), select the Boeing 727
 | P | Replay the last six recorded seconds, initially at quarter speed |
 | R / Esc | Restart / return to the selector |
 
-Open **Emergencies** in flight to pause and choose a wing break, engine failure, engine fire, cabin fire or cargo explosion. Each option can be used once per flight if its target is still attached. Engine failure removes one engine’s thrust. Fire also consumes fuel and progressively damages the burning section. A cargo blast removes the aft fuselage and tail controls. Press Esc to dismiss the menu without triggering anything.
+Open **Emergencies** in Free Flight to pause and choose from 27 scenarios. Unavailable options are dimmed. Try a crosswind gust in the air, a main tire blowout while rolling on the runway, or a compressor surge with power applied. An airspeed indicator failure shows **INOP** on the HUD while the aircraft continues flying at its actual speed. Engine failure removes one engine’s thrust. Fire also consumes fuel and progressively damages the burning section. A cargo blast removes the aft fuselage and tail controls. Press Esc to dismiss the menu without triggering anything.
 
 The Controls panel pauses flight. Sound starts muted. Replay uses the original inputs at 90 simulation steps per second and stops recording three seconds after the central fuselage breaks up. Emergency inputs are recorded with flight controls. Restart clears the recording, damage and debris.
 
