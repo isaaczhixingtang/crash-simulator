@@ -165,7 +165,7 @@ export class Fragments {
         continue;
       }
       pos.y += correction;
-      vel.y = Math.abs(vel.y) * 0.32;
+      if (vel.y < 0) vel.y = vel.y < -0.8 ? -vel.y * 0.32 : 0;
       vel.multiplyScalar(0.85);
       spin.multiplyScalar(0.8);
       if (vel.lengthSq() < 0.25) {
@@ -177,6 +177,8 @@ export class Fragments {
           orientation.setFromEuler(rotation),
           size,
         );
+        vel.setScalar(0);
+        spin.setScalar(0);
         piece.asleep = true;
       }
     }

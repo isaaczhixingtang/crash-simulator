@@ -48,7 +48,10 @@ try {
     await route.fulfill({
       response,
       body: body
-        .replace("return game;", "window.flight = game; return game;")
+        .replace(
+          "return game;",
+          "window.flight = game; window.Box3 = T.Box3; return game;",
+        )
         .replace(
           "renderer.render(scene, camera);",
           `
@@ -56,7 +59,9 @@ try {
             const { index, eye, look } = window.towerView;
             const center = sim.env.towers[index].center;
             camera.position.copy(center).add(new T.Vector3(...eye));
-            camera.lookAt(center.clone().add(new T.Vector3(...look)));
+            const target = center.clone().add(new T.Vector3(...look));
+            camera.lookAt(target);
+            light(target);
           }
           renderer.render(scene, camera);
         `,
@@ -108,6 +113,12 @@ try {
         collapsed: tower.broken,
         destroyed: sim.destroyed,
         angle: wreck ? 2 * Math.acos(wreck.quaternion.w) : null,
+        position: wreck?.position.toArray() ?? null,
+        ground: wreck
+          ? Number(new Box3().setFromObject(wreck, true).min.y.toFixed(6))
+          : null,
+        groundedShards: sim.fragments.pieces.filter((piece) => piece.asleep)
+          .length,
         debris: !!tower.root.getObjectByName("Tower rubble")?.visible,
       };
     }, index);
@@ -118,6 +129,27 @@ try {
       style:
         "header, .name, .flight-alerts, .aim, .hud, .tips { visibility: hidden !important; }",
     });
+  const groundDebrisView = async (index) => {
+    const look = await page.evaluate((index) => {
+      const sim = flight.sim;
+      const center = sim.env.towers[index].center;
+      const settled = sim.fragments.pieces.filter((piece) => piece.asleep);
+      const cluster = settled
+        .filter(({ pos }) => Math.abs(pos.x - center.x) < 30)
+        .map(({ pos }) => ({
+          pos,
+          nearby: settled.filter(
+            (shard) => shard.pos.distanceToSquared(pos) < 9,
+          ).length,
+        }))
+        .sort((a, b) => b.nearby - a.nearby)[0];
+      return cluster?.pos.clone().sub(center).setY(0.5).toArray();
+    }, index);
+    assert(look);
+    await view(index, [look[0] + 7, 2.8, look[2] + 5], look);
+    await tick(0);
+  };
+
   let frame = 0;
   for (const [map, index, name] of [
     [0, 0, "airport-north"],
@@ -138,10 +170,10 @@ try {
     await stage(map, index, true);
     await view(index, [111, 47, 45], [0, 28, 3]);
     if (map === 0 && index === 0) {
-      for (let i = 0; i < 150; i++) {
+      for (let i = 0; i < 180; i++) {
         // Ease the camera down and along the direction of the fall.
-        const progress = Math.max(0, Math.min(1, (i - 30) / 65));
-        const approach = Math.max(0, 1 - i / 23);
+        const progress = Math.max(0, Math.min(1, (i - 24) / 65));
+        const approach = Math.max(0, 1 - i / 18);
         await view(
           index,
           [
@@ -151,7 +183,7 @@ try {
           ],
           [0, 30 - 15 * progress, 6 + 48 * approach - 25 * progress],
         );
-        await step(3);
+        await step(4);
         await page.screenshot({
           type: "jpeg",
           quality: 91,
@@ -159,14 +191,23 @@ try {
         });
       }
     } else {
-      for (let i = 0; i < 45; i++) await step(8);
+      for (let i = 0; i < 90; i++) await step(8);
     }
     const wreck = await state(index);
     assert(wreck.collapsed && wreck.destroyed === 1 && wreck.debris);
-    assert(Math.abs(wreck.angle - Math.PI / 2) < 1e-5);
+    assert(wreck.angle > 1 && Math.abs(wreck.ground) < 1e-4);
+    assert(wreck.groundedShards > 100);
+    for (let i = 0; i < 12; i++) await step(8);
+    const rested = await state(index);
+    assert.deepEqual(rested.position, wreck.position);
+    assert.equal(rested.angle, wreck.angle);
     await view(index, [74, 36, 33], [0, 13, -21]);
     await tick(0);
     await screenshot(`${name}-collapsed.png`);
+    if (map === 0 && index === 0) {
+      await groundDebrisView(index);
+      await screenshot("aircraft-shards.png");
+    }
 
     await page.keyboard.press("r");
     assert.deepEqual(await state(index), {
@@ -174,10 +215,13 @@ try {
       collapsed: false,
       destroyed: 0,
       angle: null,
+      position: null,
+      ground: null,
+      groundedShards: 0,
       debris: false,
     });
     console.log(
-      `${name}: standing breach, grounded wreckage, and keyboard restart verified`,
+      `${name}: standing breach, settled tower and aircraft debris, and keyboard restart verified`,
     );
   }
 

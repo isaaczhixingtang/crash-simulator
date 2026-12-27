@@ -1,4 +1,6 @@
 import * as T from "three";
+import { groundCorrection } from "./ground-contact";
+import { TowerFall } from "./tower-fall";
 import type { SurfaceContact } from "./structure-contact";
 import { VillageFracture } from "./village-fracture";
 
@@ -14,7 +16,6 @@ type Panel = {
 };
 
 const concrete = 0xd6dee4;
-const up = new T.Vector3(0, 1, 0);
 const breakLoad = 22;
 const minimumSupport = 0.44;
 
@@ -41,15 +42,7 @@ export class ControlTower {
   readonly shaftHeight: number;
   private readonly shaft: Panel[] = [];
   private debris?: T.InstancedMesh;
-  private fall?: {
-    pivot: T.Group;
-    axis: T.Vector3;
-    direction: T.Vector3;
-    points: T.Vector3[];
-    height: number;
-    age: number;
-    duration: number;
-  };
+  private fall?: TowerFall;
   private damaged = new Set<Panel>();
 
   constructor(x: number, z: number, city = false) {
@@ -259,6 +252,13 @@ export class ControlTower {
         size * 0.52,
         size * (0.65 + (i % 2) * 0.35),
       );
+      rock.position.y += groundCorrection(
+        0,
+        debris.geometry,
+        rock.position,
+        rock.quaternion,
+        rock.scale,
+      );
       rock.updateMatrix();
       debris.setMatrixAt(debris.count, rock.matrix);
       debris.setColorAt(
@@ -302,36 +302,11 @@ export class ControlTower {
     const horizontal = direction.clone().setY(0);
     if (horizontal.lengthSq() < 0.01) horizontal.set(0, 0, -1);
     horizontal.normalize();
-    this.fall = {
-      pivot,
-      points,
-      height,
-      direction: horizontal,
-      axis: up.clone().cross(horizontal),
-      age: 0,
-      duration: 1.8 + height * 0.024,
-    };
+    this.fall = new TowerFall(pivot, origin, horizontal, points);
   }
 
   step(dt: number) {
-    const fall = this.fall;
-    if (!fall || fall.age >= fall.duration) return;
-    fall.age = Math.min(fall.duration, fall.age + dt);
-    const progress = fall.age / fall.duration;
-    const tilt = progress * progress;
-    const { pivot } = fall;
-    pivot.quaternion.setFromAxisAngle(fall.axis, (Math.PI / 2) * tilt);
-    const vertex = new T.Vector3();
-    let bottom = 0;
-    for (const point of fall.points)
-      bottom = Math.min(
-        bottom,
-        vertex.copy(point).applyQuaternion(pivot.quaternion).y,
-      );
-    pivot.position
-      .copy(this.center)
-      .addScaledVector(fall.direction, this.shaftWidth * 1.05 * tilt);
-    pivot.position.y = Math.max(-bottom, fall.height * (1 - tilt));
+    this.fall?.step(dt);
   }
 
   reset() {

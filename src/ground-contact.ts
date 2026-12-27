@@ -44,3 +44,26 @@ export function groundCorrection(
   }
   return correction;
 }
+
+// Collect the near-ground footprint of a part after penetration correction.
+export function includeGroundContacts(
+  bounds: T.Box2,
+  map: number,
+  geometry: T.BufferGeometry,
+  position: T.Vector3,
+  rotation: T.Quaternion,
+) {
+  const vertices = geometry.attributes.position;
+  const flat = map === 0 || map === 1;
+  for (let i = 0; i < vertices.count; i++) {
+    point
+      .fromBufferAttribute(vertices, i)
+      .applyQuaternion(rotation)
+      .add(position);
+    if (point.y - (flat ? 0 : height(map, point.x, point.z)) > 0.07) continue;
+    bounds.min.x = Math.min(bounds.min.x, point.x);
+    bounds.max.x = Math.max(bounds.max.x, point.x);
+    bounds.min.y = Math.min(bounds.min.y, point.z);
+    bounds.max.y = Math.max(bounds.max.y, point.z);
+  }
+}

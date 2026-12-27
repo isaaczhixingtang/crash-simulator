@@ -9,7 +9,7 @@ import * as T from "three";
 import { fleet, model, V, type Plane } from "./fleet";
 import { height, world } from "./world";
 import { Fragments } from "./fragments";
-import { groundCorrection } from "./ground-contact";
+import { groundCorrection, includeGroundContacts } from "./ground-contact";
 import {
   structureContact,
   type ContactSurface,
@@ -993,6 +993,41 @@ export class Sim {
       }
     }
   }
+  private rockWreckage(q: Part, members: readonly Part[]) {
+    const { position, quaternion } = q.mesh;
+    const footprint = new T.Box2();
+    const center = new V();
+    let total = 0;
+    for (const part of [q, ...members]) {
+      const { geometry } = part.mesh;
+      const offset = part.home
+        .clone()
+        .sub(q.home)
+        .applyQuaternion(quaternion)
+        .add(position);
+      includeGroundContacts(footprint, this.map, geometry, offset, quaternion);
+      if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+      const sphere = geometry.boundingSphere!;
+      const weight = sphere.radius * sphere.radius;
+      center.addScaledVector(
+        sphere.center.clone().applyQuaternion(quaternion).add(offset),
+        weight,
+      );
+      total += weight;
+    }
+    if (footprint.isEmpty() || !total) return;
+    center.divideScalar(total);
+    const support = footprint.clampPoint(
+      new T.Vector2(center.x, center.z),
+      new T.Vector2(),
+    );
+    const torque = new V(support.x - center.x, 0, support.y - center.z)
+      .cross(up)
+      .clampLength(0, 0.75)
+      .applyQuaternion(quaternion.clone().invert());
+    q.spin.addScaledVector(torque, 5 * dt);
+  }
+
   private hitStructures(
     start: T.Vector3,
     end: T.Vector3,
@@ -1472,10 +1507,11 @@ export class Sim {
         m.rotateZ(q.spin.z * dt);
         // Test the rendered geometry, including every carried section. A box
         // centered on the collision origin can sit well below the actual skin.
-        let correction = h + q.radius - x.y;
+        const contactHeight = height(this.map, x.x, x.z);
+        let correction = contactHeight + q.radius - x.y;
+        const members = this.assemblies.get(q) ?? [];
         if (m.visible) {
           if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
-          const members = this.assemblies.get(q) ?? [];
           const reach = Math.max(
             m.geometry.boundingSphere!.radius +
               m.geometry.boundingSphere!.center.length(),
@@ -1484,9 +1520,16 @@ export class Sim {
             ),
           );
           correction = -Infinity;
-          if (x.y < h + reach * 2 + 5) {
+          if (x.y < contactHeight + reach * 2 + 5) {
             // A film can advance many physics ticks per render on a wide shot.
-            const stride = this.filmFrame >= 0 ? 32 : this.belly ? 16 : 1;
+            const stride =
+              q.vel.lengthSq() < 4
+                ? 1
+                : this.filmFrame >= 0
+                  ? 32
+                  : this.belly
+                    ? 16
+                    : 1;
             correction = groundCorrection(
               this.map,
               m.geometry,
@@ -1527,9 +1570,14 @@ export class Sim {
             }
           } else {
             x.y += correction;
-            q.vel.y = Math.abs(q.vel.y) * 0.28;
+            // Small contacts settle instead of injecting another bounce each tick.
+            if (q.vel.y < 0) q.vel.y = q.vel.y < -1.4 ? -q.vel.y * 0.28 : 0;
             q.vel.multiplyScalar(0.983);
             q.spin.multiplyScalar(0.954);
+            if (q.vel.lengthSq() < 0.01) q.vel.setScalar(0);
+            if (q.spin.lengthSq() < 0.0001) q.spin.setScalar(0);
+            if (m.visible && q.vel.lengthSq() < 4)
+              this.rockWreckage(q, members);
           }
         }
       } else if (

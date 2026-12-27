@@ -469,6 +469,33 @@ test("detached geometry and rotated shards contact the terrain at their visible 
     shardMin = Math.min(shardMin, v.y);
   }
   assert(Math.abs(shardMin) < 0.001, `shard surface gap: ${shardMin}`);
+
+  wing.mesh.position.set(0, 8, 0);
+  wing.vel.set(4, -3, 0);
+  wing.spin.set(0.3, 0.2, 0.4);
+  advance(s, 830);
+  assert(wing.mesh.visible && shard.asleep);
+  assert(new T.Box3().setFromObject(wing.mesh, true).min.y < 0.7);
+  const rest = wing.mesh.position.clone();
+  advance(s, 60);
+  assert(wing.mesh.position.distanceTo(rest) < 1e-6);
+  const lowest = Math.min(
+    ...[wing, ...(s.assemblies.get(wing) ?? [])].map(
+      ({ mesh }) => new T.Box3().setFromObject(mesh, true).min.y,
+    ),
+  );
+  assert(Math.abs(lowest) < 0.001);
+  assert(
+    Math.abs(
+      groundCorrection(
+        s.map,
+        s.fragments.mesh.geometry,
+        shard.pos,
+        new T.Quaternion().setFromEuler(shard.rotation),
+        shard.size,
+      ),
+    ) < 0.001,
+  );
 });
 
 test("wreckage follows sloping terrain across aircraft and shards still sink in water", () => {
@@ -1452,9 +1479,37 @@ for (const [map, index, label] of [
         wreck.position.y < initialHeight &&
           wreck.quaternion.angleTo(new T.Quaternion()) > 0.1,
       );
-      advance(heavy, 230);
-      const ground = new T.Box3().setFromObject(wreck, true).min.y;
-      assert(Math.abs(ground) < 1e-4);
+      const box = new T.Box3();
+      let contactPose: T.Quaternion | undefined;
+      let rocking = 0;
+      for (let ticks = 0; ticks < 520; ticks += 5) {
+        advance(heavy, 5);
+        const ground = box.setFromObject(wreck, true).min.y;
+        assert(ground >= -1e-4, `tower ground penetration: ${ground}`);
+        if (contactPose) {
+          rocking += contactPose.angleTo(wreck.quaternion);
+          contactPose.copy(wreck.quaternion);
+        } else if (ground <= 1e-4) contactPose = wreck.quaternion.clone();
+      }
+      assert(rocking > 0.02, `tower rotation after ground contact: ${rocking}`);
+      const restingOrientation = wreck.quaternion.clone();
+      const restingPosition = wreck.position.clone();
+      advance(heavy, 90);
+      assert(wreck.position.distanceTo(restingPosition) < 1e-6);
+      assert(wreck.quaternion.angleTo(restingOrientation) < 1e-6);
+      assert(Math.abs(box.setFromObject(wreck, true).min.y) < 1e-4);
+      // The shaft and cabin both support the wreck after it rocks to rest.
+      const lowest = new T.Box3();
+      const point = new T.Vector3();
+      wreck.traverse((mesh) => {
+        if (!(mesh instanceof T.Mesh)) return;
+        const vertices = mesh.geometry.attributes.position;
+        for (let i = 0; i < vertices.count; i++) {
+          point.fromBufferAttribute(vertices, i).applyMatrix4(mesh.matrixWorld);
+          if (point.y < 0.1) lowest.expandByPoint(point);
+        }
+      });
+      assert(lowest.max.z - lowest.min.z > 12);
       assert.equal(heavy.destroyed, 1);
       assert(
         env.towers.every((other) => other === tower || other.damageArea === 0),
