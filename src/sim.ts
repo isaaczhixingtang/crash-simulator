@@ -392,7 +392,7 @@ export class Sim {
       (this.parts[0].loose || this.ground || part.loose)
     ) {
       this.removeEncounter(e);
-      if (!this.encounter) {
+      if (!this.encounter && !this.cabin?.missing.size) {
         this.cabin?.dispose();
         this.cabin = undefined;
       }
@@ -463,6 +463,7 @@ export class Sim {
     );
     this.emit(contact, "spark", 24, 18);
     this.emit(contact, "fire", 9, 8);
+    this.cabin?.impulse(part, pos, normal, radius, power);
     if (dynamic) {
       e.embedded = false;
       const angles = new T.Euler().setFromQuaternion(rotation, "YXZ");
@@ -472,7 +473,6 @@ export class Sim {
       e.contacts = new AirContact(this, aircraft, part, contact, outward);
       return;
     }
-    this.cabin?.impulse(part, pos, normal, radius, power);
     this.vel.addScaledVector(direction, -power * Math.min(0.16, size * 0.14));
     if (!e.embedded && this.parts.indexOf(part) > 4)
       this.hit(part, power, false, outward);
@@ -971,6 +971,10 @@ export class Sim {
   shatter(q: Part, power: number, normal: T.Vector3, velocity: T.Vector3) {
     if (!q.mesh.visible) return;
     this.fractureDirty = true;
+    if (!mission(this.map) && this.parts.indexOf(q) < 4) {
+      this.addCabin();
+      this.cabin!.breakup(q, velocity, normal, power, dt);
+    }
     this.fragments.scatter(q.mesh, velocity, normal, power, this.p.r, () =>
       this.rand(),
     );

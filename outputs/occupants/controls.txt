@@ -1,0 +1,3 @@
+Gear camera, H flaps, held W cleared, ground acceleration with throttle 69
+Cockpit separation, restart and replay passed
+Unattended dive, breakup and crash-site camera passed

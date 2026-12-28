@@ -93,6 +93,9 @@ export function layout(p: Plane) {
       }
     }
   return {
+    floor:
+      (p.id === 2 ? 1.04 : solo ? 0.84 : light ? 0.48 : 0.61) * p.r -
+      1.18 * scale,
     station,
     width,
     post,

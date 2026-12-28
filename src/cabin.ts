@@ -1,9 +1,12 @@
 import * as T from "three";
 import { V, type model, type Plane } from "./fleet";
 import { dispose } from "./dispose";
-import { height } from "./world";
+import { layout } from "./interior";
+import { crowd, figure, stations, type Shape } from "./occupants";
+import { Ragdoll } from "./ragdoll";
 type Part = ReturnType<typeof model>[number];
 type Person = {
+  id: number;
   part: Part;
   seat: T.Vector3;
   pos: T.Vector3;
@@ -11,201 +14,180 @@ type Person = {
   pilot: boolean;
   released: boolean;
   outside: boolean;
-  scale: number;
-  flight: number;
-};
-type Piece = {
-  offset: T.Vector3;
-  size: T.Vector3;
-  color: number;
-  person?: Person;
+  width: number;
+  body?: Ragdoll;
 };
 
-// All furniture and people share two draw calls per section.
+function seats(h: Person, cloth: number) {
+  const w = h.width;
+  const pieces: Shape[] = [];
+  function box(
+    x: number,
+    y: number,
+    z: number,
+    width: number,
+    height: number,
+    depth: number,
+    color: number,
+  ) {
+    pieces.push({
+      bone: -1,
+      color,
+      matrix: new T.Matrix4()
+        .makeScale(width, height, depth)
+        .setPosition(x, y, z),
+    });
+  }
+  box(0, -0.37, 0, w * 0.7, 0.4, 0.34, 0x171c21);
+  box(0, -0.15, 0, w * 0.94, 0.15, 0.49, cloth);
+  box(0, 0.19, 0.18, w * 0.96, 0.72, 0.13, cloth);
+  box(
+    0,
+    h.pilot ? 0.62 : 0.46,
+    0.21,
+    w * 0.76,
+    0.24,
+    0.15,
+    h.pilot ? 0x33383d : cloth,
+  );
+  for (const sign of [-1, 1])
+    box(sign * w * 0.46, 0.04, 0, 0.046, 0.055, 0.42, 0x171c21);
+  return pieces;
+}
+
+function batch(shapes: Shape[], chair: boolean) {
+  if (!chair) return crowd(shapes, false);
+  const mesh = new T.InstancedMesh(
+    new T.BoxGeometry(),
+    new T.MeshStandardMaterial(),
+    shapes.length,
+  );
+  shapes.forEach((shape, i) => {
+    mesh.setMatrixAt(i, shape.matrix);
+    mesh.setColorAt(i, new T.Color(shape.color));
+  });
+  return mesh;
+}
+
 export class Cabin {
   root = new T.Group();
+  attached = new T.Group();
   people: Person[] = [];
-  batches: { mesh: T.InstancedMesh; pieces: Piece[]; part: Part }[] = [];
+  missing = new Set<number>();
+  private scale: number;
+  private cloth: number;
+  private groups = new Map<Part, T.Group>();
+  private loose: {
+    mesh: T.InstancedMesh;
+    shapes: Shape[];
+    body: Ragdoll;
+    chair: boolean;
+  }[] = [];
   constructor(p: Plane, parts: Part[]) {
-    const { r, l } = p;
-    const scale = Math.min(1, r * 0.78);
-    const light = p.id === 17 || p.id === 18;
-    const decks = p.id === 3 ? [-1.6, 0.85] : [-0.66 * scale];
-    for (const [index, a, b] of [
-      [1, -0.414, -0.33],
-      [2, -0.317, -0.133],
-      [0, -0.127, 0.137],
-      [3, 0.143, 0.28],
-    ]) {
-      const part = parts[index],
-        pilot = index === 1;
-      if (!pilot && (p.type === "Military" || (light && index !== 2))) continue;
-      const boxes: Piece[] = [],
-        heads: Piece[] = [];
-      const box = (
-        offset: T.Vector3,
-        x: number,
-        y: number,
-        z: number,
-        color: number,
-        person?: Person,
-      ) => boxes.push({ offset, size: new V(x, y, z), color, person });
-      for (const floor of pilot ? [p.id === 2 ? 1.1 : decks[0]] : decks) {
-        const half = r * (pilot ? 0.55 : floor > 0 ? 0.69 : 0.84);
-        const center = new V(0, floor, ((a + b) * l) / 2).sub(part.home);
-        box(center, half * 2, 0.07 * scale, (b - a) * l, 0x4d6172);
-        if (!pilot && p.type === "Cargo") {
-          box(
-            center.clone().add(new V(0, 0.42 * r, 0)),
-            half * 1.5,
-            0.8 * r,
-            (b - a) * l * 0.86,
-            0x96866a,
-          );
-          continue;
-        }
-        const pairs =
-          pilot || p.type === "Private"
-            ? 1
-            : Math.max(1, Math.floor((half / scale - 0.19) / 0.56));
-        const rows =
-          pilot || light
-            ? 1
-            : Math.max(
-                1,
-                Math.floor(
-                  ((b - a) * l) / (p.type === "Private" ? 1.7 : scale * 1.02),
-                ),
-              );
-        for (let row = 0; row < rows; row++)
-          for (let col = 0; col < 2 * pairs; col++) {
-            if (p.type === "Military" && col) continue;
-            const x =
-              p.type === "Military"
-                ? 0
-                : (col < pairs ? -1 : 1) *
-                  (0.42 + 0.56 * (col % pairs)) *
-                  scale;
-            const seat = new V(
-              x,
-              floor + 0.44 * scale,
-              l * (a + ((b - a) * (row + 0.5)) / rows),
-            ).sub(part.home);
-            const at = (y: number, z: number) =>
-              seat.clone().add(new V(0, y * scale, z * scale));
-            box(
-              at(-0.12, 0),
-              0.49 * scale,
-              0.19 * scale,
-              0.5 * scale,
-              0x284568,
-            );
-            box(
-              at(0.29, 0.22),
-              0.49 * scale,
-              0.92 * scale,
-              0.12 * scale,
-              0x193457,
-            );
-            box(
-              at(0.68, 0.15),
-              0.41 * scale,
-              0.14 * scale,
-              0.055 * scale,
-              0xb0cbd6,
-            );
-            if (pilot)
-              box(
-                at(0.08, -0.39),
-                0.57 * scale,
-                0.39 * scale,
-                0.19 * scale,
-                0x263340,
-              );
-            const i = this.people.length;
-            const person = {
-              part,
-              seat,
-              pos: seat.clone(),
-              velocity: new V(),
-              pilot: pilot && (!light || col === 0),
-              released: false,
-              outside: false,
-              flight: 0,
-              scale,
-            };
-            this.people.push(person);
-            const skin = [0xb57249, 0xf2bf8c, 0x834c35, 0xe1a478][i % 4];
-            const shirt = pilot
-              ? 0xffffff
-              : [0xe57940, 0x36a69b, 0xf7c653, 0x709ddd, 0xc55267][i % 5];
-            box(new V(0, 0.3, 0), 0.32, 0.53, 0.23, shirt, person);
-            for (const side of [-1, 1]) {
-              box(
-                new V(0.19 * side, 0.26, -0.04),
-                0.09,
-                0.37,
-                0.13,
-                shirt,
-                person,
-              );
-              box(
-                new V(0.17 * side, 0.1, -0.17),
-                0.09,
-                0.1,
-                0.27,
-                skin,
-                person,
-              );
-              box(
-                new V(0.095 * side, 0.015, -0.14),
-                0.15,
-                0.15,
-                0.43,
-                0x30374a,
-                person,
-              );
-              box(
-                new V(0.095 * side, -0.19, -0.29),
-                0.14,
-                0.36,
-                0.14,
-                0x30374a,
-                person,
-              );
-            }
-            heads.push(
-              {
-                offset: new V(0, 0.71, 0),
-                size: new V(0.138, 0.17, 0.145),
-                color: skin,
-                person,
-              },
-              {
-                offset: new V(0, 0.799, 0.023),
-                size: new V(0.146, 0.104, 0.153),
-                color: pilot ? 0x162643 : 0x412d26,
-                person,
-              },
-            );
-          }
-      }
-      for (const pieces of [boxes, heads]) {
-        if (!pieces.length) continue;
-        const mesh = new T.InstancedMesh(
-          pieces === boxes
-            ? new T.BoxGeometry()
-            : new T.SphereGeometry(1, 10, 7),
-          new T.MeshLambertMaterial(),
-          pieces.length,
-        );
-        mesh.frustumCulled = false;
-        pieces.forEach((piece, i) =>
-          mesh.setColorAt(i, new T.Color(piece.color)),
-        );
-        this.batches.push({ mesh, pieces, part });
-        this.root.add(mesh);
-      }
+    const d = layout(p);
+    this.scale = d.scale;
+    this.cloth = d.cloth;
+    this.root.add(this.attached);
+    stations(d).forEach(({ x, z, pilot, w }, id) => {
+      const along = (z * d.scale) / p.l - d.station;
+      const part =
+        parts[along < -0.32 ? 1 : along < -0.13 ? 2 : along < 0.14 ? 0 : 3];
+      // The walkable set has straight walls at cockpit height. Place passenger
+      // rows below that line so the window seats fit the curved exterior skin.
+      const y = d.floor + 0.6 * d.scale;
+      const seat = new V(
+        x * d.scale,
+        z === 0 ? y : Math.min(y, 0.44 * p.r - 0.82 * d.scale),
+        along * p.l,
+      ).sub(part.home);
+      this.people.push({
+        id,
+        part,
+        seat,
+        pos: seat.clone(),
+        velocity: new V(),
+        pilot,
+        width: w,
+        released: false,
+        outside: false,
+      });
+    });
+  }
+  // Only expose the attached rows when there is an opening in their shell.
+  private rebuild(part: Part) {
+    const old = this.groups.get(part);
+    if (old) {
+      old.removeFromParent();
+      dispose(old);
+    }
+    const group = new T.Group();
+    this.groups.set(part, group);
+    this.attached.add(group);
+    for (const chair of [false, true]) {
+      const shapes = this.people
+        .filter((h) => h.part === part && !h.released)
+        .flatMap((h) => {
+          const transform = new T.Matrix4()
+            .makeScale(this.scale, this.scale, this.scale)
+            .setPosition(h.seat);
+          const pieces = chair
+            ? seats(h, this.cloth)
+            : figure(h.id, h.pilot, h.width, false);
+          for (const shape of pieces) shape.matrix.premultiply(transform);
+          return pieces;
+        });
+      if (shapes.length) group.add(batch(shapes, chair));
+    }
+  }
+  private release(h: Person, v: T.Vector3, dt: number) {
+    const part = h.part;
+    const offset = h.seat.clone().applyQuaternion(part.mesh.quaternion);
+    h.pos.copy(offset).add(part.mesh.position);
+    h.velocity.copy(v).add(part.spin.clone().cross(offset));
+    h.outside = h.released = true;
+    this.missing.add(h.id);
+    h.body = new Ragdoll(
+      h.pos,
+      part.mesh.quaternion,
+      h.velocity,
+      this.scale,
+      h.id,
+      dt,
+    );
+    for (const chair of [true, false]) {
+      const shapes = chair
+        ? seats(h, this.cloth)
+        : figure(h.id, h.pilot, h.width, true);
+      const mesh = batch(shapes, chair);
+      mesh.frustumCulled = false;
+      this.loose.push({ mesh, shapes, body: h.body, chair });
+      this.root.add(mesh);
+    }
+  }
+  breakup(
+    part: Part,
+    velocity: T.Vector3,
+    normal: T.Vector3,
+    power: number,
+    dt: number,
+  ) {
+    const rows = this.people.filter((h) => h.part === part && !h.released);
+    // Sample across the section instead of spending the whole budget on one row.
+    const count = Math.min(rows.length, 12, 24 - this.missing.size);
+    for (let i = 0; i < count; i++) {
+      const h = rows[Math.floor((i * rows.length) / count)];
+      const kick = new V(
+        Math.sin(h.id * 13 + 1),
+        0.5 + Math.cos(h.id * 7) * 0.4,
+        Math.cos(h.id * 5),
+      ).multiplyScalar(Math.min(13, power * 0.2));
+      const closing = Math.max(0, -velocity.dot(normal));
+      const v = velocity
+        .clone()
+        .addScaledVector(normal, closing * 1.14)
+        .multiplyScalar(1 / (1 + closing * 0.024))
+        .add(kick);
+      this.release(h, v, dt);
     }
   }
   impulse(
@@ -217,39 +199,30 @@ export class Cabin {
   ) {
     part.mesh.updateMatrixWorld();
     let released = 0;
-    const seats = this.people
-      .slice()
-      .sort(
-        (a, b) =>
-          a.seat.distanceToSquared(point) - b.seat.distanceToSquared(point),
-      );
-    for (const human of seats) {
-      const distance = human.seat
+    for (const h of this.people) {
+      if (h.released) continue;
+      const distance = h.seat
         .clone()
-        .add(human.part.home)
-        .distanceTo(point.clone().add(part.home));
-      human.velocity
-        .copy(normal)
-        .multiplyScalar((power * 0.07) / (1 + distance));
-      // Keep the lower deck beneath its ceiling during a roof breach.
-      if (human.seat.y + part.home.y < -0.9 && point.y + part.home.y > 1)
-        continue;
+        .add(h.part.home)
+        .sub(part.home)
+        .distanceTo(point);
+      h.velocity.copy(normal).multiplyScalar((power * 0.07) / (1 + distance));
       if (
-        part !== human.part ||
+        h.part !== part ||
+        radius <= 0 ||
         distance > radius * 1.72 ||
-        human.pilot ||
-        released >= Math.ceil(power / 14)
+        released >= Math.ceil(power / 14) ||
+        this.missing.size >= 24
       )
         continue;
-      const lateral = human.seat.clone().sub(point).projectOnPlane(normal);
-      if (lateral.length() < radius * 0.39 || lateral.length() > radius * 0.92)
+      const lateral = h.seat.clone().sub(point).projectOnPlane(normal);
+      if (lateral.length() > radius * 0.92 || lateral.length() < radius * 0.32)
         continue;
       const exit = point
         .clone()
         .addScaledVector(normal, 0.45)
-        .addScaledVector(lateral.normalize(), radius * 0.74);
-      // Check the actual cut from outside in. Intact shell and bulkheads block escape.
-      const path = human.seat.clone().sub(exit);
+        .addScaledVector(lateral.normalize(), radius * 0.76);
+      const path = h.seat.clone().sub(exit);
       const ray = new T.Raycaster(
         part.mesh.localToWorld(exit.clone()),
         path.clone().normalize().applyQuaternion(part.mesh.quaternion),
@@ -258,41 +231,39 @@ export class Cabin {
       );
       if (ray.intersectObject(part.mesh, false).length) continue;
       released++;
-      human.released = true;
-      human.velocity.copy(path).multiplyScalar(-6);
-      human.velocity.y += 0.82;
+      h.released = true;
+      this.missing.add(h.id);
+      h.velocity
+        .copy(path)
+        .multiplyScalar(-6)
+        .applyQuaternion(part.mesh.quaternion);
     }
+    if (
+      released ||
+      (radius > 0 &&
+        !this.groups.has(part) &&
+        this.people.some((h) => h.part === part))
+    )
+      this.rebuild(part);
   }
   step(dt: number, velocity: T.Vector3, map: number) {
     for (const h of this.people) {
-      if (h.released) h.flight += dt;
-      if (h.outside) {
-        h.velocity.y -= 9.81 * dt;
-        h.velocity.multiplyScalar(1 / (1 + 0.18 * dt));
-        h.pos.addScaledVector(h.velocity, dt);
-        const ground = height(map, h.pos.x, h.pos.z) + 0.25;
-        if (h.pos.y < ground) {
-          h.pos.y = ground;
-          h.velocity.setScalar(0);
-        }
-      } else if (h.released) {
-        h.velocity.addScaledVector(
-          new V(0, -9.81, 0).applyQuaternion(
-            h.part.mesh.quaternion.clone().invert(),
-          ),
-          dt,
-        );
-        h.pos.addScaledVector(h.velocity, dt);
-        // Transfer to world space once the body reaches the outside of the skin.
-        if (h.flight >= 1 / 6) {
-          h.outside = true;
-          h.pos
-            .applyQuaternion(h.part.mesh.quaternion)
-            .add(h.part.mesh.position);
-          h.velocity.applyQuaternion(h.part.mesh.quaternion).add(velocity);
-        }
-      } else {
-        if (!h.velocity.lengthSq() && h.pos.equals(h.seat)) continue;
+      if (h.released) {
+        if (!h.body)
+          this.release(
+            h,
+            h.velocity.clone().add(h.part.loose ? h.part.vel : velocity),
+            dt,
+          );
+        const body = h.body!;
+        if (body.sleeping) continue;
+        body.step(dt, map);
+        h.velocity.subVectors(body.points[0], h.pos).divideScalar(dt);
+        h.pos.copy(body.points[0]);
+      } else if (
+        h.velocity.lengthSq() > 1e-8 ||
+        h.pos.distanceToSquared(h.seat) > 1e-8
+      ) {
         h.velocity
           .addScaledVector(h.seat.clone().sub(h.pos), 95 * dt)
           .multiplyScalar(1 - 7 * dt);
@@ -301,32 +272,26 @@ export class Cabin {
     }
   }
   draw() {
-    const obj = new T.Object3D(),
+    for (const [part, group] of this.groups) {
+      group.visible = part.mesh.visible;
+      group.position.copy(part.mesh.position);
+      group.quaternion.copy(part.mesh.quaternion);
+    }
+    const transform = new T.Matrix4(),
       matrix = new T.Matrix4();
-    for (const { mesh, pieces, part } of this.batches) {
-      matrix.compose(part.mesh.position, part.mesh.quaternion, part.mesh.scale);
-      pieces.forEach(({ person: h, size, offset }, i) => {
-        obj.position.copy(offset);
-        obj.scale.copy(size);
-        obj.rotation.set(0, 0, 0);
-        if (h) {
-          obj.rotation.x = h.released ? h.flight * 4 : (h.pos.z - h.seat.z) * 2;
-          obj.rotation.z = h.released
-            ? Math.min(1.15, h.flight * 5)
-            : (h.seat.x - h.pos.x) * 2;
-          obj.position
-            .multiplyScalar(h.scale)
-            .applyQuaternion(obj.quaternion)
-            .add(h.pos);
-          obj.scale.multiplyScalar(h.scale);
-        }
-        if (!part.mesh.visible && !h?.outside) obj.scale.setScalar(0);
-        obj.updateMatrix();
+    for (const { mesh, shapes, body, chair } of this.loose) {
+      if (chair)
+        transform.compose(
+          body.seatPosition,
+          body.seatRotation,
+          new V().setScalar(this.scale),
+        );
+      shapes.forEach(({ bone, matrix: local }, i) =>
         mesh.setMatrixAt(
           i,
-          h?.outside ? obj.matrix : obj.matrix.premultiply(matrix),
-        );
-      });
+          matrix.multiplyMatrices(chair ? transform : body.frames[bone], local),
+        ),
+      );
       mesh.instanceMatrix.needsUpdate = true;
     }
   }

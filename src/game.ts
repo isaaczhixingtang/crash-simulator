@@ -264,7 +264,11 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
           blur();
           game.mouse = game.gearCamera = false;
           game.view = new Walker(layout(sim.p));
-          interior = buildDeck(sim.p, game.view.deck);
+          interior = buildDeck(
+            sim.p,
+            game.view.deck,
+            mission(sim.map) ? null : sim.cabin?.missing,
+          );
           scene.add(interior);
           camera.near = 0.025;
           camera.fov = 76;
@@ -744,6 +748,14 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     }
     if (game.view && interior) {
       const { deck, x, z, yaw: look, pitch } = game.view;
+      if (!c && interior.userData.missing !== (sim.cabin?.missing.size ?? 0)) {
+        scene.remove(interior);
+        dispose(interior);
+        interior = buildDeck(sim.p, deck, sim.cabin?.missing);
+        scene.add(interior);
+      }
+      const captain = interior.getObjectByName("captain");
+      if (captain) captain.visible = game.walking && !deck.solo;
       interior.quaternion.copy(sim.parts[0].mesh.quaternion);
       interior.position.copy(sim.pos);
       const eye = game.walking
@@ -801,7 +813,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
           (i < 5 || (game.view?.deck.light && q.kind === "engine")),
       );
       for (const q of hull) q.mesh.visible = false;
-      const cabin = sim.cabin?.root;
+      const cabin = sim.cabin?.attached;
       const visible = cabin?.visible;
       if (cabin) cabin.visible = false;
       renderer.render(scene, camera);

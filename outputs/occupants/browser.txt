@@ -1,0 +1,5 @@
+cockpit
+cabin
+Cabin unchanged after leaving and re-entering the cockpit
+midair
+ground
