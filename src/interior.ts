@@ -43,7 +43,7 @@ const layouts: Layout[] = [
   [0.412, 1.23, 0.24, "column", 0, 0x3a8681, 0x476474, [3, 3], 0.86, 0.27],
 ];
 
-export function layout(p: Plane) {
+function level(p: Plane, secondary = false) {
   const [
     station,
     width,
@@ -52,17 +52,30 @@ export function layout(p: Plane) {
     screens,
     panel,
     cloth,
-    blocks,
-    pitch,
-    end,
+    seating,
+    spacing,
+    limit,
   ] = layouts[p.id];
+  const jumbo = p.id === 2;
+  const blocks = secondary ? (jumbo ? [3, 4, 3] : [2, 4, 2]) : seating;
+  const pitch = secondary ? 0.89 : spacing;
+  const end = secondary ? (jumbo ? 0.27 : 0.24) : limit;
   const solo = p.type === "Military",
     light = p.id === 17 || p.id === 18,
     cargo = p.type === "Cargo";
   const scale = Math.min(1, (p.r * 0.94) / width);
   const seat = solo ? 0 : Math.min(0.57, width * 0.46);
   const back = solo ? 0.4 : light ? 1.44 : ((station + end) * p.l) / scale;
-  const half = solo || light ? width : p.id === 2 ? 1.91 : (p.r * 0.87) / scale;
+  const half =
+    solo || light
+      ? width
+      : secondary
+        ? jumbo
+          ? 2.84
+          : 2.86
+        : jumbo
+          ? 1.91
+          : (p.r * 0.87) / scale;
   const rows: { x: number; z: number; w: number; d: number }[] = [];
   const start = light ? 0.82 : 2.45;
   const gap = blocks.length === 3 ? 0.65 : 0.59;
@@ -114,6 +127,28 @@ export function layout(p: Plane) {
     rows,
   };
 }
+export function layout(p: Plane) {
+  const primary = level(p);
+  const other = p.id === 2 || p.id === 3 ? level(p, true) : undefined;
+  // Positive z points aft. Both flights run away from the cockpit.
+  const stairs = other
+    ? {
+        start: p.id === 2 ? 10 : 3.3,
+        run: 4.2,
+        rise: p.id === 2 ? -2.16 : 2.16,
+        half: 0.64,
+      }
+    : undefined;
+  if (other && stairs) {
+    other.floor = primary.floor + stairs.rise * primary.scale;
+    for (const cabin of [primary, other])
+      cabin.rows = cabin.rows.filter(
+        (r) =>
+          r.z < stairs.start - 1.35 || r.z > stairs.start + stairs.run + 1.65,
+      );
+  }
+  return { ...primary, other, stairs, otherIndex: primary.rows.length + 2 };
+}
 export type Deck = ReturnType<typeof layout>;
 export class Walker {
   x = 0;
@@ -125,23 +160,57 @@ export class Walker {
     this.z = deck.solo ? 0 : deck.light ? 0.37 : 0.78;
   }
   readonly deck: Deck;
+  // Fraction along the stairs, from the cockpit deck to the other landing.
+  progress = 0;
+  get elevation() {
+    return this.progress * (this.deck.stairs?.rise ?? 0);
+  }
   breachAft(p: Plane) {
     const d = this.deck;
     // Convert the joint between hull sections 0 and 3 to deck coordinates.
     const joint = ((d.station + 0.14) * p.l) / d.scale;
-    if (joint >= d.back) return false;
-    d.breached = true;
-    d.back = joint;
-    d.rows = d.rows.filter((r) => r.z + r.d / 2 < joint - 0.4);
-    // A walker in the lost section needs a clear spot on the remaining floor.
+    let changed = false;
+    for (const cabin of [d, d.other]) {
+      if (!cabin || joint >= cabin.back) continue;
+      changed = cabin.breached = true;
+      cabin.back = joint;
+      cabin.rows = cabin.rows.filter((r) => r.z + r.d / 2 < joint - 0.4);
+    }
+    if (!changed) return false;
+    if (d.stairs && joint < d.stairs.start + d.stairs.run + 0.4) {
+      d.stairs = undefined;
+      this.progress = 0;
+      this.x = 0;
+      this.z = 0.78;
+    }
     this.z = Math.min(this.z, joint - 0.2);
     return true;
   }
   get near() {
-    return Math.hypot(this.x + this.deck.seat, this.z) < 1.18;
+    return (
+      this.progress === 0 && Math.hypot(this.x + this.deck.seat, this.z) < 1.18
+    );
   }
   allowed(x: number, z: number) {
-    const { solo, light, seat, back, width, half, rows } = this.deck;
+    const { stairs, other } = this.deck;
+    const secondary = this.progress === 1 && other;
+    const { solo, light, seat, back, width, half, rows } =
+      secondary || this.deck;
+    if (secondary && z < 1.75) return false;
+    if (stairs) {
+      const end = stairs.start + stairs.run;
+      const lateral = Math.abs(x);
+      if (z > stairs.start - 0.18 && z < end + 0.18) {
+        if (Math.abs(lateral - stairs.half) < 0.18) return false;
+        if (
+          lateral < stairs.half &&
+          (secondary
+            ? z < stairs.start + 0.18
+            : this.progress === 0 && z > end - 0.18)
+        )
+          return false;
+      }
+    }
     if (solo) return Math.abs(x) < 0.105 && Math.abs(z) < 0.12;
     const radius = light ? 0.075 : 0.15;
     if (
@@ -168,12 +237,27 @@ export class Walker {
     const dx = +keys.has("d") - +keys.has("a"),
       dz = +keys.has("s") - +keys.has("w");
     if (!dx && !dz) return;
+    // Substep to keep diagonal moves from skipping the rail at low frame rates.
+    if (dt > 0.06) {
+      const count = Math.ceil(dt / 0.06);
+      for (let i = 0; i < count; i++) this.step(keys, dt / count);
+      return;
+    }
     const speed = (dt * 1.85) / Math.hypot(dx, dz),
       c = Math.cos(this.yaw),
       s = Math.sin(this.yaw);
     const x = this.x + (dx * c + dz * s) * speed,
       z = this.z + (dz * c - dx * s) * speed;
     if (this.allowed(x, this.z)) this.x = x;
-    if (this.allowed(this.x, z)) this.z = z;
+    if (!this.allowed(this.x, z)) return;
+    this.z = z;
+    const stairs = this.deck.stairs;
+    if (
+      stairs &&
+      Math.abs(this.x) < stairs.half &&
+      z >= stairs.start - 0.15 &&
+      z <= stairs.start + stairs.run + 0.15
+    )
+      this.progress = Math.max(0, Math.min(1, (z - stairs.start) / stairs.run));
   }
 }

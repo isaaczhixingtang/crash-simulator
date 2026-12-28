@@ -1,6 +1,6 @@
 # Interior reference index
 
-The aircraft links point to cockpit photos, training material and family references. The game uses original geometry and illustrative instrument faces. Variants, airline seating, and cargo loading differ. These are approximate layouts scaled to the simulator hulls, with a single accessible level and no stairs or passage through closed bulkheads. The 747 stays upstairs and the A380 uses the main deck. Military cockpits permit a small shift in place.
+The aircraft links point to cockpit photos, training material and family references. The game uses original geometry and illustrative instrument faces. Variants, airline seating, and cargo loading differ. These are approximate layouts scaled to the simulator hulls, with closed bulkheads. Press E to leave the flight deck and walk aft with W. On the 747, follow the short upper aisle down to the main deck. On the A380, climb from the main deck just behind the cockpit. Walk back along the stairs to return. Other aircraft have one accessible level. Military cockpits permit a small shift in place.
 
 | Aircraft reference | Modeled layout | Seated view |
 | --- | --- | --- |
@@ -31,6 +31,8 @@ The aircraft links point to cockpit photos, training material and family referen
 | [Lockheed L-1011 TriStar](https://www.tristar500.net/cockpit.htm) | Round gauges and a 2+5+2 cabin | [View](outputs/cockpits/25.png) |
 | [Boeing 727](https://secure.boeingimages.com/archive/727-200-Flight-Deck-2F3XC5YIRZH.html) | Narrow analog deck, three levers and a 3+3 cabin | [View](outputs/cockpits/26.png) |
 | [Ilyushin Il-62](https://commons.wikimedia.org/wiki/File%3AIL62_3.jpg) | Teal analog panel, four levers and a 3+3 cabin | [View](outputs/cockpits/27.png) |
+
+The shared seated and ragdoll figures use original procedural geometry and generated texture atlases for 16 fictional adult faces (`public/faces.jpg`), hair and clothing (`public/wardrobe.jpg`).
 
 Run `npm run build` followed by `node scripts/interior-browser.mjs` to exercise the bundled game in Chrome without a server. Set `VIDEO=1` to record the 737 flight instead. Set `GAME_URL` to exercise a running Preview.
 
