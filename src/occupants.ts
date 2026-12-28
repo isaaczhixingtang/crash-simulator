@@ -63,6 +63,7 @@ export type Shape = {
   color: number;
   surface?: "head" | "fabric" | "hair";
   face?: number;
+  style?: number;
   garment?: number;
 };
 export function figure(
@@ -134,15 +135,11 @@ export function figure(
   ball(0, skin, 0, 0.483, -0.009, 0.051, 0.099, 0.055);
   ball(1, skin, 0, 0.625, -0.032, 0.089, 0.122, 0.104);
   Object.assign(shapes[shapes.length - 1], { surface: "head", face });
-  ball(1, hair, 0, 0.708, -0.021, 0.094, 0.054, 0.103);
-  ball(1, hair, 0, 0.638, 0.028, 0.1, 0.105, 0.073);
-  if (style === 1) ball(1, hair, 0, 0.68, 0.079, 0.058, 0.058, 0.058);
-  if (style === 2) ball(1, hair, 0, 0.554, 0.057, 0.117, 0.19, 0.058);
-  if (style === 3) ball(1, hair, 0, 0.72, -0.013, 0.119, 0.09, 0.124);
+  ball(1, hair, 0, 0.625, -0.032, 0.089, 0.122, 0.104);
+  shapes[shapes.length - 1].style = style;
+  if (style === 1) ball(1, hair, 0, 0.682, 0.08, 0.052, 0.049, 0.047);
   if (detail) {
     ball(0, pilot ? 0xffffff : shirt, 0, 0.462, -0.01, 0.074, 0.022, 0.078);
-    if (style !== 1 && style !== 4)
-      ball(1, hair, 0.026, 0.704, -0.101, 0.076, 0.031, 0.038, -0.28);
     if (pilot) {
       ball(1, 0x171f29, 0, 0.761, -0.012, 0.089, 0.012, 0.022);
       ball(1, 0x242b33, -0.097, 0.584, -0.089, 0.006, 0.008, 0.075);
@@ -176,17 +173,8 @@ export function figure(
     ball(b + 1, skin, s * 0.122, 0.108, -0.336, 0.044, 0.033, 0.072);
     ball(b + 3, dark, s * 0.105, -0.539, -0.48, 0.067, 0.055, 0.126);
     if (!detail) continue;
-    ball(1, skin, s * 0.091, 0.607, -0.019, 0.015, 0.03, 0.019);
-    ball(
-      1,
-      hair,
-      s * 0.09,
-      0.66,
-      -0.036,
-      0.014,
-      style === 2 ? 0.125 : 0.043,
-      0.047,
-    );
+    if (style !== 2)
+      ball(1, skin, s * 0.091, 0.607, -0.019, 0.015, 0.03, 0.019);
     for (let finger = 0; finger < 4; finger++)
       ball(
         b + 1,
@@ -236,6 +224,90 @@ export function figure(
   return shapes;
 }
 
+// Transparent ink leaves each instance's skin color visible beneath the features.
+function expressions() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1024;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d")!;
+  ctx.lineCap = "round";
+  for (let i = 0; i < 4; i++) {
+    ctx.setTransform(1, 0, 0, 1, 128 + i * 256, 128);
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.scale(side, 1);
+      ctx.fillStyle = "#241c22";
+      ctx.beginPath();
+      ctx.ellipse(46, 1, 8, i === 2 ? 9 : 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#fff2d9";
+      ctx.beginPath();
+      ctx.arc(46 - side * 2, -3, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#342326";
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(29, [-20, -24, -18, -27][i]);
+      ctx.quadraticCurveTo(44, -31, 62, -21);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.strokeStyle = "#552927";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(-21, 52);
+    ctx.quadraticCurveTo(0, [54, 65, 60, 48][i], 21, 51);
+    ctx.stroke();
+  }
+  const texture = new T.CanvasTexture(canvas);
+  texture.colorSpace = T.SRGBColorSpace;
+  return texture;
+}
+
+// Follow the head ellipsoid from crown to hairline. The last ring folds
+// under the edge so the hair has thickness in profile and from below.
+function scalp(style: number, detail: boolean) {
+  const rows = detail ? 18 : 6;
+  const geometry = new T.PlaneGeometry(1, 1, detail ? 56 : 12, rows + 1);
+  const { position, uv } = geometry.attributes;
+  const { sin, cos, PI } = Math;
+  for (let i = 0; i < position.count; i++) {
+    const row = Math.round((1 - uv.getY(i)) * (rows + 1));
+    const t = Math.min(row / rows, 1);
+    const root = (uv.getX(i) * 2 - 1) * PI;
+    const sweep = style === 0 ? 1.15 : style === 2 ? -0.32 : 0.12;
+    const a = root + sweep * (1 - t);
+    const front = cos(a);
+    const temple = T.MathUtils.smoothstep(front, 0.08, 0.64);
+    const back = T.MathUtils.smoothstep(-front, 0, 0.75);
+    const wave = sin(13 * root + 3 * t) + 0.5 * sin(23 * root - 4 * t);
+    const fringe =
+      style === 0 ? 0.205 * sin(3 * a + 0.7) : style === 4 ? -0.13 : 0;
+    const angle =
+      t *
+      (1.53 -
+        temple * (0.47 - fringe) +
+        0.73 * back +
+        (style === 3 ? 0.045 : 0.012) * wave);
+    const volume = [0.14, 0.075, 0.15, 0.29, 0.06][style];
+    const r =
+      1 +
+      volume * (1 - 0.45 * t) +
+      (style === 3 ? 0.052 : 0.016) * wave * sin(angle);
+    const fall = style === 2 ? T.MathUtils.smoothstep(-front, -0.43, 0.18) : 0;
+    const length = fall * T.MathUtils.smoothstep(t, 0.56, 1);
+    const radius = row > rows ? 0.86 : r;
+    const width = radius * (sin(angle) + length * (0.08 + back * 0.22));
+    position.setXYZ(
+      i,
+      -sin(a) * width,
+      cos(angle) * radius - length * (0.96 + 0.025 * wave),
+      -front * width,
+    );
+  }
+  return geometry;
+}
+
 // Each material batch keeps a parallel list of bone transforms for ragdolls.
 let atlas: T.Texture | undefined;
 let wardrobe: T.Texture | undefined;
@@ -264,7 +336,7 @@ function textile(
         `
       #include <begin_vertex>
       vec2 local=clamp(vec2(0.5-position.x*0.5,0.5+position.y*0.51),0.015,0.985);
-      if(panel==3.) local=uv*0.96+0.02;
+      if(panel==3.) local=vec2(0.02+0.96*abs(2.*uv.x-1.),0.02+0.96*uv.y);
       cloth=vec4((local+vec2(mod(panel,2.),1.-floor(panel/2.)))*0.5,panel,smoothstep(0.0,0.55,-position.z));
     `,
       );
@@ -275,7 +347,7 @@ function textile(
         `
       #include <color_fragment>
       vec3 sampleColor=texture2D(map,cloth.xy).rgb;
-      if(cloth.z==3.) diffuseColor.rgb*=clamp(0.32+sampleColor.r*7.0,0.45,2.3);
+      if(cloth.z==3.) diffuseColor.rgb*=clamp(0.15+sampleColor.r*9.0,0.35,2.6);
       else if(cloth.z==2.) diffuseColor.rgb*=clamp(sampleColor.r*4.6,0.4,1.6);
       else if(cloth.z>=0.) diffuseColor.rgb=mix(diffuseColor.rgb,sampleColor,cloth.w);
     `,
@@ -283,41 +355,36 @@ function textile(
   };
 }
 function surfaceMesh(shapes: Shape[], detail: boolean) {
-  const kind =
-    detail || shapes[0].surface === "head" ? shapes[0].surface : undefined;
+  const kind = surfaceKind(shapes[0], detail);
   const head = kind === "head";
-  const geometry = new T.SphereGeometry(
-    1,
-    head ? (detail ? 32 : 8) : detail ? 12 : 6,
-    head ? (detail ? 24 : 6) : detail ? 10 : 4,
-  );
+  const geometry =
+    shapes[0].style !== undefined
+      ? scalp(shapes[0].style, detail)
+      : new T.SphereGeometry(
+          1,
+          head ? (detail ? 32 : 8) : detail ? 12 : 6,
+          head ? (detail ? 24 : 6) : detail ? 10 : 4,
+        );
   const { position } = geometry.attributes;
   const material = new T.MeshStandardMaterial({ roughness: 0.83 });
+  // The inside of shoulder-length hair is visible below the jaw.
+  if (shapes[0].style === 2) material.side = T.DoubleSide;
   if (head) {
-    // Shape the jaw, brow, cheeks and nasal bridge before projecting the atlas.
+    // Rounded jaw and a short nose keep the profile readable.
     for (let i = 0; i < position.count; i++) {
       const x = position.getX(i),
         y = position.getY(i),
         z = position.getZ(i);
-      const bump = (cx: number, cy: number, w: number, h: number) =>
-        Math.exp(-(((Math.abs(x) - cx) / w) ** 2 + ((y - cy) / h) ** 2));
-      const relief =
-        0.19 * bump(0, -0.19, 0.155, 0.14) +
-        0.1 * bump(0, 0, 0.12, 0.27) +
-        0.05 * bump(0.42, -0.15, 0.27, 0.18) -
-        0.045 * bump(0.37, 0.07, 0.23, 0.11) +
-        0.08 * bump(0, -0.47, 0.33, 0.19) +
-        0.28 * bump(0, -0.76, 0.44, 0.24);
+      const nose = 0.125 * Math.exp(-((x * x + (y + 0.15) ** 2) / 0.026));
       position.setXYZ(
         i,
-        x * (1 + Math.min(y, 0) * 0.16),
+        x * (1 + Math.min(y, 0) * 0.12),
         y,
-        z < 0 ? z * (1 + relief) : z,
+        z < 0 ? z * (1 + nose) : z,
       );
     }
     if (typeof document !== "undefined") {
-      atlas ??= new T.TextureLoader().load("/faces.jpg");
-      atlas.colorSpace = T.SRGBColorSpace;
+      atlas ??= expressions();
       material.map = atlas;
       geometry.setAttribute(
         "tile",
@@ -333,10 +400,8 @@ function surfaceMesh(shapes: Shape[], detail: boolean) {
             "#include <begin_vertex>",
             `
           #include <begin_vertex>
-          vec2 local=vec2(0.5-position.x*0.69,0.69+position.y*0.75);
-          vec2 cell=vec2(mod(tile,4.),3.-floor(tile/4.));
-          portrait.xy=(cell+clamp(local,0.02,0.98))/4.;
-          portrait.z=smoothstep(0.34,0.74,-position.z)*(1.-smoothstep(0.40,0.72,position.y));
+          portrait.xy=vec2((mod(tile,4.)+0.5-position.x*0.48)/4.,0.5+position.y*0.48);
+          portrait.z=smoothstep(0.2,0.6,-position.z);
         `,
           );
         shader.fragmentShader =
@@ -345,7 +410,8 @@ function surfaceMesh(shapes: Shape[], detail: boolean) {
             "#include <color_fragment>",
             `
           #include <color_fragment>
-          diffuseColor.rgb=mix(diffuseColor.rgb,texture2D(map,portrait.xy).rgb,portrait.z);
+          vec4 ink=texture2D(map,portrait.xy);
+          diffuseColor.rgb=mix(diffuseColor.rgb,ink.rgb,ink.a*portrait.z);
         `,
           );
       };
@@ -359,7 +425,7 @@ function surfaceMesh(shapes: Shape[], detail: boolean) {
       const r = (1 + 0.61 * y * y) * (1 + 0.025 * Math.sin(25 * y + 3 * x + z));
       position.setXYZ(i, x * r, y, z * r);
     }
-  } else if (kind === "hair") {
+  } else if (kind === "hair" && shapes[0].style === undefined) {
     for (let i = 0; i < position.count; i++) {
       const x = position.getX(i),
         y = position.getY(i),
@@ -383,10 +449,16 @@ function surfaceMesh(shapes: Shape[], detail: boolean) {
   return mesh;
 }
 
+function surfaceKind(shape: Shape, detail: boolean) {
+  return detail || shape.surface === "head" || shape.surface === "hair"
+    ? shape.surface
+    : undefined;
+}
+
 export function batches(shapes: Shape[], detail: boolean) {
-  const groups = new Map<Shape["surface"], Shape[]>();
+  const groups = new Map<Shape["surface"] | number, Shape[]>();
   for (const shape of shapes) {
-    const kind = detail || shape.surface === "head" ? shape.surface : undefined;
+    const kind = shape.style ?? surfaceKind(shape, detail);
     if (!groups.has(kind)) groups.set(kind, []);
     groups.get(kind)!.push(shape);
   }
