@@ -10,6 +10,7 @@ import { fleet } from "../src/fleet";
 import { world, height } from "../src/world";
 import { structureContact } from "../src/structure-contact";
 import { houseContact } from "../src/village";
+import { moveSwimmer, seabed, swimEye } from "../src/water";
 import { groundCorrection } from "../src/ground-contact";
 // Existing flight and crash scenarios start in the air deliberately.
 class Sim extends FlightSim {
@@ -161,6 +162,78 @@ test("forest valley terrain and water impact without ignition", () => {
       !s.particles.some((a) => a.type === "fire"),
   );
 });
+test("water impact HP loss depends on approach speed and contact force", () => {
+  const sim = new FlightSim(fleet[0], 3);
+  try {
+    const core = sim.parts[0];
+    const loss = (force: number, speed: number, wet: boolean) => {
+      sim.reset();
+      core.hp = 5; // Isolate the applied damage before component failure clamps HP.
+      sim.hit(core, force, wet, new T.Vector3(0, 1, 0), speed);
+      return 5 - core.hp;
+    };
+    const scale = (force: number, speed: number) =>
+      loss(force, speed, true) / loss(force, speed, false);
+    assert(Math.abs(scale(10, 20) - 0.7) < 1e-10);
+    assert(Math.abs(scale(85, 110) - 0.8) < 1e-10);
+    assert(scale(45, 70) > scale(45, 30));
+    assert(scale(60, 70) > scale(35, 70));
+  } finally {
+    sim.dispose();
+  }
+});
+
+test("a ditch floats, breached sections flood faster, and replay reproduces the sinking", () => {
+  const sim = new FlightSim(fleet[0], 3);
+  const run = (speed: number, sink: number, altitude: number) => {
+    sim.reset();
+    assert.equal(sim.flooding.size, 0);
+    assert.equal(sim.ditched, false);
+    sim.pos.set(0, altitude, 0);
+    sim.vel.set(0, -sink, -speed);
+    sim.throttle = 0;
+    for (let tick = 0; tick < 180; tick++) sim.step([]);
+    assert(sim.ditched && sim.water);
+    const core = sim.parts[0];
+    const level = () => sim.flooding.get(core)!.level;
+    const floating = [core.mesh.position.y, level()];
+    assert(floating[0] > 0 && floating[1] > 0 && floating[1] < 0.3);
+    for (let tick = 0; tick < 2650; tick++) sim.step([]);
+    assert(core.mesh.visible && core.mesh.position.y < -5 && level() > floating[1]);
+    return { floating, level: level(), position: core.mesh.position.toArray() };
+  };
+  try {
+    const gentle = run(1, 5, 2);
+    const hard = run(120, 35, 8);
+    assert(hard.floating[1] > gentle.floating[1]);
+    assert.deepEqual(run(120, 35, 8), hard);
+  } finally {
+    sim.dispose();
+  }
+});
+
+test("swimmers can reach a shoreline from the surface and cannot cut through terrain", () => {
+  const shore = (x: number, z: number) => height(3, x, z);
+  const x = 480;
+  let z = 0;
+  while (z > -550 && !shore(x, z)) z -= 0.25;
+  assert(z > -550 && shore(x, z) > 0 && shore(x, z) < 0.35);
+
+  const eye = new T.Vector3(x, -2, z + 0.25);
+  const forward = new T.Vector3(0, 0, -1);
+  assert(moveSwimmer(eye, forward, 0, 0.05, 3500, shore));
+  assert.equal(eye.z, z + 0.25);
+  const idle = new T.Vector3();
+  assert(moveSwimmer(eye, idle, 1, 1, 3500, shore));
+  assert.equal(eye.y, swimEye);
+  assert(!moveSwimmer(eye, forward, 0, 0.05, 3500, shore));
+  assert(eye.y > 1.2 && shore(eye.x, eye.z) > 0);
+
+  eye.set(0, seabed + 0.86, 0);
+  assert(moveSwimmer(eye, idle, -1, 0.05, 3500, shore));
+  assert.equal(eye.y, seabed + 0.85);
+});
+
 test("touchdown loads distinguish safe landing, nose gear collapse and full breakup", () => {
   const s = fresh();
   const land = (sink: number) => {
@@ -1883,9 +1956,12 @@ for (const [map, index, label] of [
 
 test("terrain contact heights agree with rendered triangles on hills and shorelines", () => {
   for (const map of [2, 3]) {
-    const land = world(map).root.children.find(
-      (m) => m instanceof T.Mesh && m.geometry instanceof T.PlaneGeometry,
+    const env = world(map);
+    const land = env.root.children.find(
+      (m) => m instanceof T.Mesh &&
+        m.geometry instanceof T.PlaneGeometry && m.geometry.parameters.widthSegments > 1,
     )!;
+    env.root.updateMatrixWorld(true);
     const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0));
     for (const [x, z] of [
       [313, -212],
@@ -1895,8 +1971,9 @@ test("terrain contact heights agree with rendered triangles on hills and shoreli
       [681, 94],
     ]) {
       ray.ray.origin.set(x, 1000, z);
-      const [hit] = ray.intersectObject(land);
-      assert(Math.abs(hit.point.y - height(map, x, z)) < 1e-5);
+      const expected = height(map, x, z);
+      const [hit] = ray.intersectObject(map === 3 && !expected ? env.ocean! : land);
+      assert(Math.abs(hit.point.y - expected) < 1e-5);
     }
   }
 });

@@ -36,7 +36,7 @@ export function markFracture(
 
 // Apply the torn lips to the current skin, including vertices interpolated
 // by buckling and chipping. The intact geometry stays available for restarts.
-export function fractureGeometry(skin: T.BufferGeometry, mask: number) {
+export function fractureGeometry(skin: T.BufferGeometry, mask: number, open = false) {
   if (!mask) return skin;
   const geometry = skin.clone();
   const { position, color, surfaceFinish } = geometry.attributes;
@@ -59,6 +59,23 @@ export function fractureGeometry(skin: T.BufferGeometry, mask: number) {
         surfaceFinish.setXY(i, 0.72, 0.12);
       }
     }
+  }
+  if (open) {
+    const index = geometry.index;
+    const kept: number[] = [];
+    const start = mask & 1 ? skin.getAttribute(fractureAttributes[0]) : undefined;
+    const end = mask & 2 ? skin.getAttribute(fractureAttributes[1]) : undefined;
+    for (let i = 0; i < (index?.count ?? position.count); i += 3) {
+      const a = index ? index.getX(i) : i;
+      const b = index ? index.getX(i + 1) : i + 1;
+      const c = index ? index.getX(i + 2) : i + 2;
+      // The shell has no lining weight. Remove the torn bulkhead triangles
+      // so the flooded cross-section and cabin contents are visible.
+      if (start && start.getW(a) && start.getW(b) && start.getW(c)) continue;
+      if (end && end.getW(a) && end.getW(b) && end.getW(c)) continue;
+      kept.push(a, b, c);
+    }
+    geometry.setIndex(kept);
   }
   geometry.computeVertexNormals();
   const normals = geometry.getAttribute("normal");

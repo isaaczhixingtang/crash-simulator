@@ -14,6 +14,8 @@ import { height, sky, world } from "./world";
 import { layout, Walker } from "./interior";
 import { buildDeck } from "./deck";
 import { Sim, dt, clamp, type EmergencyAction } from "./sim";
+import { extent } from "./terrain";
+import { moveSwimmer, swimEye } from "./water";
 import { dispose } from "./dispose";
 import { terrainWarning, warningAudio } from "./terrain-warning";
 export function engine(canvas: HTMLCanvasElement, update: () => void) {
@@ -88,6 +90,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
   const pending: EmergencyAction[] = [];
   let history: Input[] = [],
     index = 0,
+    waterReplayStart: number | undefined,
     previewKey = "";
   let ctx: AudioContext | undefined, gain: GainNode | undefined;
   let calloutAudio: ReturnType<typeof warningAudio> | undefined;
@@ -136,6 +139,8 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     view: undefined as Walker | undefined,
     walking: false,
     exploring: false,
+    swimming: false,
+    depth: 0,
     playing: false,
     slow: false,
     replay: false,
@@ -208,13 +213,18 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       game.catalog = false;
       if (!play && mission(sim.map)) game.select(game.saved[0], game.saved[1]);
       acc = 0;
-      if (scene.fog instanceof T.FogExp2)
+      if (scene.fog instanceof T.FogExp2) {
+        scene.fog.color.setHex(0xc2d9e9);
         scene.fog.density = mission(sim.map)?.weather
           ? 0.00078
           : mission(sim.map)
             ? 0.00024
             : 0.00052;
-      if (!replay) history = [];
+      }
+      if (!replay) {
+        history = [];
+        waterReplayStart = undefined;
+      }
       calloutAudio?.stop();
       game.warning = undefined;
       leaveDeck();
@@ -223,7 +233,8 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       index = 0;
       blur();
       detached = followWreck = false;
-      game.exploring = false;
+      game.exploring = game.swimming = false;
+      game.depth = 0;
       yaw = 0;
       zoom = 1;
       elevation = play ? 0.22 : 0.125;
@@ -239,10 +250,10 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
         const encounter = history.findIndex(
           ([, , , action]) => action && typeof action !== "string",
         );
-        const start =
-          encounter < 0
-            ? history.length - 540
-            : Math.min(history.length - 540, encounter - 90);
+        const start = Math.min(
+          waterReplayStart ?? history.length - 540,
+          encounter < 0 ? Infinity : encounter - 90,
+        );
         while (index < start) sim.step(...history[index++]);
       }
       update();
@@ -266,6 +277,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       if (
         k === "f" &&
         !game.replay &&
+        !sim.waterWreck &&
         (!game.walking || (!mission(sim.map) && sim.events.size)) &&
         (!mission(sim.map) || !damagedDeck())
       ) {
@@ -697,7 +709,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       if (
         !c &&
         !game.replay &&
-        (!sim.parts[0].loose || sim.time - sim.impact < 3)
+        (!sim.parts[0].loose || sim.time - sim.impact < (sim.map === 3 ? 32 : 3))
       )
         history.push(input);
       keys.delete("g");
@@ -705,6 +717,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       const vy = sim.vel.y;
       if (game.walking) game.view?.step(movement, dt);
       const aboard = !sim.player;
+      const wasWaterWreck = sim.waterWreck;
       sim.step(...input);
       if (c && game.view && damagedDeck()) leaveDeck();
       if (aboard && sim.player && !game.replay) {
@@ -715,6 +728,11 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
           game.walking = false;
           game.view = new Walker(layout(sim.p));
         }
+      }
+      if (sim.waterWreck && !wasWaterWreck && !game.replay) {
+        waterReplayStart = Math.max(0, history.length - 135);
+        leaveDeck();
+        followWreck = true;
       }
       // A wing strike can leave the aircraft flyable. Wait for core breakup.
       if (
@@ -785,7 +803,9 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
         q.mesh.position.copy(q.home).add(sim.pos);
       }
     }
-    const body = !game.replay && sim.player;
+    const ocean = sim.env.ocean;
+    if (ocean) ocean.material.uniforms.time.value = sim.time;
+    const body = !game.replay && !sim.waterWreck && sim.player;
     if (body && game.view) {
       // Use the head bone's scale and rotation, with the eye just beyond the face.
       camera.position.set(0, 0.64, -0.2).applyMatrix4(body.frames[1]);
@@ -847,18 +867,40 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       frameAircraft(play, scale, shot);
     } else if (!game.paused) {
       const down = (key: string) => Number(movement.has(key));
-      direction
-        .set(down("d") - down("a"), 0, down("s") - down("w"))
-        .applyQuaternion(camera.quaternion);
-      direction.y += down("e") - down("q");
-      camera.position.addScaledVector(
-        direction.normalize(),
-        elapsed * Math.max(12, scale * 0.55),
-      );
-      camera.position.y = Math.max(
-        camera.position.y,
-        height(sim.map, camera.position.x, camera.position.z) + 1.2,
-      );
+      const rise = down("e") - down("q");
+      direction.set(down("d") - down("a"), 0, down("s") - down("w"));
+      const eye = camera.position;
+      if (game.swimming) {
+        // Use heading alone so looking down does not steer through the surface.
+        direction.applyAxisAngle(camera.up, camera.rotation.y).normalize();
+        game.swimming = moveSwimmer(eye, direction, rise, elapsed, extent, (x, z) =>
+          height(sim.map, x, z),
+        );
+      } else {
+        direction.applyQuaternion(camera.quaternion);
+        direction.y += rise;
+        eye.addScaledVector(direction.normalize(), elapsed * Math.max(12, scale * 0.55));
+        const floor = height(sim.map, eye.x, eye.z);
+        if (ocean && !floor && eye.y <= swimEye && Math.abs(eye.x) < extent && Math.abs(eye.z) < extent) {
+          game.swimming = true;
+          eye.y = swimEye;
+          camera.rotation.x = Math.max(-0.16, camera.rotation.x);
+        } else eye.y = Math.max(eye.y, floor + (ocean && !floor ? swimEye : 1.2));
+      }
+    }
+    if (!detached) game.swimming = false;
+    if (ocean && !game.view) {
+      const fov = game.swimming ? 58 : 38;
+      if (camera.fov !== fov) {
+        camera.fov = fov;
+        camera.updateProjectionMatrix();
+      }
+    }
+    const underwater = game.swimming && camera.position.y < 0;
+    game.depth = underwater ? -camera.position.y : 0;
+    if (ocean && scene.fog instanceof T.FogExp2) {
+      scene.fog.color.setHex(underwater ? 0x216777 : 0xc2d9e9);
+      scene.fog.density = underwater ? 0.037 : 0.00052;
     }
     light(sim.pos);
     flash.position.copy(sim.pos);

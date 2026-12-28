@@ -16,6 +16,7 @@ import {
   type ContactSurface,
   type SurfaceContact,
 } from "./structure-contact";
+import { cabinWater, floodRate, seabed, waterDamageScale } from "./water";
 import { dispose } from "./dispose";
 export const emergencies = [
   "Wing break",
@@ -102,6 +103,10 @@ export class Sim {
   time = 0;
   impact = 0;
   water = false;
+  ditched = false;
+  flooding = new Map<Part, { level: number; fill: ReturnType<typeof cabinWater> }>();
+  private wetParts = new Set<Part>();
+  private openWaterSections = new Set<Part>();
   destroyed = 0;
   burst = 0;
   seed = 1;
@@ -153,6 +158,9 @@ export class Sim {
   }
   get player() {
     return mission(this.map) ? undefined : this.cabin?.people[0].body;
+  }
+  get waterWreck() {
+    return this.map === 3 && this.water && this.parts[0].loose;
   }
   get controlsLost() {
     return this.parts[1].loose;
@@ -708,6 +716,7 @@ export class Sim {
       this.fragments.mesh,
     );
     this.rubble.frustumCulled = false;
+    this.rubble.setColorAt(0, new T.Color());
     this.reset();
   }
   filmFrame = -1;
@@ -771,6 +780,14 @@ export class Sim {
     return (this.seed = (this.seed * 16807) % 2147483647) / 2147483647;
   }
   reset() {
+    for (const { fill } of this.flooding.values()) {
+      fill.removeFromParent();
+      dispose(fill);
+    }
+    this.flooding.clear();
+    this.wetParts.clear();
+    this.openWaterSections.clear();
+    this.ditched = false;
     this.filmFrame = -1;
     this.holdTime = 0;
     this.touchdown = 0;
@@ -901,6 +918,22 @@ export class Sim {
   private effectTransform = new T.Object3D();
   private effectColor = new T.Color();
   drawFx() {
+    for (const [part, { fill, level }] of this.flooding) {
+      fill.visible = part.mesh.visible && level > 0.02;
+      if (!fill.visible) continue;
+      part.mesh.updateMatrixWorld();
+      fill.material.uniforms.worldToHull.value.copy(part.mesh.matrixWorld).invert();
+      fill.material.uniforms.time.value = this.time;
+      fill.material.uniforms.breaches.value.set(
+        part.fractureMask & 1,
+        (part.fractureMask >> 1) & 1,
+      );
+      fill.position.copy(part.mesh.position);
+      fill.position.y = Math.min(
+        -0.02,
+        fill.position.y + (level * 2 - 1) * Math.min(this.p.r, part.radius) * 0.78,
+      );
+    }
     this.cabin?.draw();
     for (const { aircraft } of this.encounters) aircraft.drawFx();
     this.fragments.draw();
@@ -997,6 +1030,7 @@ export class Sim {
     burnedThrough = false,
     transmission = 1,
     leader?: Part,
+    waterImpact = false,
   ) {
     if (q.loose) return;
     q.loose = true;
@@ -1049,13 +1083,14 @@ export class Sim {
         (parent.kind === "hull" && (q.kind === "tail" || q.kind === "nose")) ||
         (parent.kind === "tail" &&
           (q.kind === "fin" || q.kind === "stabilizer")));
+    const floatingHull = waterImpact && this.parts.indexOf(q) < 5;
     if (
       !burnedThrough &&
       q.mesh.visible &&
       q.kind !== "gear" &&
-      stress < strength
+      (stress < strength || floatingHull)
     ) {
-      const damage = stress / strength;
+      const damage = Math.min(1, stress / strength);
       q.cohesion = 1 - 0.52 * damage;
       if (connected && leader) {
         const members = this.assemblies.get(leader) ?? [];
@@ -1095,6 +1130,7 @@ export class Sim {
           false,
           transmission * 0.65,
           q.mesh.visible ? (connected ? leader : q) : undefined,
+          waterImpact,
         );
   }
   private updateFractures() {
@@ -1114,10 +1150,13 @@ export class Sim {
         if (!neighbor.mesh.visible || body(q) !== body(neighbor))
           mask |= 1 << end;
       }
-      if (mask === q.fractureMask) continue;
+      const open = this.ditched && mask !== 0 && this.parts.indexOf(q) < 5;
+      if (mask === q.fractureMask && open === this.openWaterSections.has(q)) continue;
       if (q.mesh.geometry !== q.skin) q.mesh.geometry.dispose();
-      q.mesh.geometry = fractureGeometry(q.skin, mask);
+      q.mesh.geometry = fractureGeometry(q.skin, mask, open);
       q.fractureMask = mask;
+      if (open) this.openWaterSections.add(q);
+      else this.openWaterSections.delete(q);
     }
   }
   poseMember(leader: Part, member: Part) {
@@ -1130,7 +1169,7 @@ export class Sim {
     member.vel.copy(leader.vel);
     member.spin.copy(leader.spin);
   }
-  hit(q: Part, power: number, wet = false, normal = up) {
+  hit(q: Part, power: number, wet = false, normal = up, speed = this.vel.length()) {
     if (q.loose) return;
     const tough =
       (q.kind === "gear"
@@ -1141,7 +1180,9 @@ export class Sim {
             ? 19
             : 26) *
       (1 + this.p.r * 0.05);
-    q.hp -= Math.pow(power / tough, 1.45);
+    const freeWater = wet && this.map === 3;
+    const damage = Math.pow(power / tough, 1.45);
+    q.hp -= freeWater ? damage * waterDamageScale(speed, power) : damage;
     q.mesh.material.color.setScalar(Math.max(0.22, q.hp));
     if (wet) {
       this.water = true;
@@ -1158,13 +1199,101 @@ export class Sim {
     }
     if (q.hp <= 0) {
       if (q.kind === "core" || !this.impact) this.impact = this.time || dt;
-      this.detach(q, power, normal);
+      this.detach(q, power, normal, false, 1, undefined, freeWater);
       if (power > 33 && q.parent >= 0) {
         const parent = this.parts[q.parent];
-        if (!parent.loose) this.hit(parent, power * 0.59, wet, normal);
+        if (!parent.loose) this.hit(parent, power * 0.59, wet, normal, speed);
       }
     }
   }
+  private finishDitch() {
+    const core = this.parts[0];
+    this.water = this.ditched = true;
+    this.impact = this.time || dt;
+    this.fractureDirty = true;
+    // The remaining aircraft becomes one drifting body. Only the impact
+    // damage above determines which joints have already failed.
+    if (core.loose) return;
+    core.loose = true;
+    core.vel.copy(this.vel);
+    core.spin.setScalar(0);
+    core.cohesion = 1;
+    this.prepareTear(core);
+    // A ditch can open a seam on the belly while the main joints hold.
+    tear(core, 0, () => this.rand(), Math.min(this.p.r, core.radius) * 0.67);
+    const members = this.parts.slice(1).filter((part) => !part.loose && part.mesh.visible);
+    this.assemblies.set(core, members);
+    for (const part of members) {
+      part.loose = true;
+      part.heat = 0;
+      this.carried.add(part);
+    }
+    for (const part of this.parts)
+      if (!part.mesh.visible && !part.loose) part.loose = true;
+  }
+
+  private floodSection(part: Part, center: T.Vector3) {
+    const radius = Math.min(this.p.r, part.radius);
+    let section = this.flooding.get(part);
+    if (center.y >= radius) return section?.level ?? 0;
+    if (!section) {
+      this.addCabin();
+      this.cabin!.expose(part);
+      const fill = cabinWater(radius * 0.87, part.size.z * 0.91);
+      section = { level: 0, fill };
+      this.flooding.set(part, section);
+      this.root.add(fill);
+    }
+    const openEnds = (part.fractureMask & 1) + ((part.fractureMask >> 1) & 1);
+    const damage = Math.max(0.10, 1 - part.hp);
+    const submerged = clamp((radius - center.y) / (2 * radius), 0.16, 1);
+    section.level = Math.min(1, section.level + dt * submerged * floodRate(damage, openEnds));
+    return section.level;
+  }
+
+  private stepWaterWreck(q: Part, members: readonly Part[]) {
+    const { mesh: { position, quaternion }, vel, spin } = q;
+    const hull = this.parts.indexOf(q) < 5;
+    const radius = Math.min(this.p.r, q.radius);
+    if (position.y >= radius) return;
+    if (q === this.parts[0] && !this.ditched) this.finishDitch();
+    if (!this.wetParts.has(q)) {
+      this.wetParts.add(q);
+      this.emit(position, "water", hull ? 34 : 12, Math.min(26, vel.length() * 0.5));
+      vel.y = Math.max(vel.y, -radius * 2.2);
+    }
+    q.heat = 0;
+    const drag = Math.exp(-dt * 3.8);
+    vel.x *= drag;
+    vel.z *= drag;
+    spin.multiplyScalar(drag);
+    if (hull && q.mesh.visible) {
+      let level = this.floodSection(q, position);
+      let weight = 1;
+      for (const part of members) {
+        if (this.parts.indexOf(part) >= 5) continue;
+        const center = part.home.clone().sub(q.home).applyQuaternion(quaternion).add(position);
+        level += this.floodSection(part, center);
+        weight++;
+      }
+      level /= weight;
+      const target = radius * (0.42 - 2.15 * level);
+      const sinking = clamp((level - 0.53) / 0.30, 0, 1);
+      const buoyancy = (target - position.y) * 12 * (1 - sinking);
+      vel.y += dt * (buoyancy - sinking * 8.2 - 6.2 * vel.y);
+      const righting = new V(0, 1, 0).applyQuaternion(quaternion).cross(up)
+        .applyQuaternion(quaternion.clone().invert());
+      spin.addScaledVector(righting, dt * 5 * (1 - sinking));
+    } else {
+      vel.y += dt * (-7.2 - 5 * vel.y);
+    }
+    if (position.y < seabed + radius) {
+      position.y = seabed + radius;
+      vel.y = Math.max(0, vel.y);
+      spin.setScalar(0);
+    }
+  }
+
   private rockWreckage(q: Part, members: readonly Part[]) {
     const { position, quaternion } = q.mesh;
     const footprint = new T.Box2();
@@ -1814,6 +1943,7 @@ export class Sim {
     if (this.belly) this.scrape(speed);
 
     let coreContact = false;
+    let waterContact = false;
     for (const q of this.parts) {
       const m = q.mesh,
         x = m.position;
@@ -1824,21 +1954,32 @@ export class Sim {
         water =
           (this.map === 3 && h === 0) || (this.filmFrame >= 0 && this.water);
       if (q.loose) {
-        if (m.visible) {
+        const inWater = this.map === 3 && h === 0 && x.y < Math.min(p.r, q.radius);
+        if (m.visible && !(inWater && this.parts.indexOf(q) < 5)) {
           airflow(q, dt);
           if (q.cohesion <= 0) this.shatter(q, q.vel.length(), new V(), q.vel);
         }
-        q.vel.y -= dt * 9.81;
+        if (!inWater) q.vel.y -= dt * 9.81;
+        const { x: previousX, z: previousZ } = x;
         x.addScaledVector(q.vel, dt);
         m.rotateX(q.spin.x * dt);
         m.rotateY(q.spin.y * dt);
         m.rotateZ(q.spin.z * dt);
         // Test the rendered geometry, including every carried section. A box
         // centered on the collision origin can sit well below the actual skin.
-        const contactHeight = height(this.map, x.x, x.z);
+        let contactHeight = height(this.map, x.x, x.z);
+        if (inWater && x.y < 0 && contactHeight > 0) {
+          x.x = previousX;
+          x.z = previousZ;
+          q.vel.x = q.vel.z = 0;
+          contactHeight = 0;
+        }
         let correction = contactHeight + q.radius - x.y;
         const members = this.assemblies.get(q) ?? [];
-        if (m.visible) {
+        if (this.map === 3 && contactHeight === 0) {
+          this.stepWaterWreck(q, members);
+          correction = -Infinity;
+        } else if (m.visible) {
           if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
           const reach = Math.max(
             m.geometry.boundingSphere!.radius +
@@ -1952,9 +2093,12 @@ export class Sim {
         if (force > 2) this.hit(q, force, water, normal);
         if (q.kind === "core") {
           coreContact = true;
-          this.pos.y = h + q.radius;
-          this.vel.y *= -0.21;
-          this.vel.multiplyScalar(0.82);
+          if (this.map === 3 && water) waterContact = true;
+          else {
+            this.pos.y = h + q.radius;
+            this.vel.y *= -0.21;
+            this.vel.multiplyScalar(0.82);
+          }
         }
       }
       if (!q.loose)
@@ -2034,6 +2178,7 @@ export class Sim {
     for (const building of this.scrapeLoads.keys())
       if (!("bounds" in building) && !touchingBuildings.has(building))
         this.scrapeLoads.delete(building);
+    if (waterContact) this.finishDitch();
     for (const [leader, members] of this.assemblies) {
       for (const member of members) {
         this.poseMember(leader, member);
@@ -2045,6 +2190,7 @@ export class Sim {
     // An isolated wing strike can set impact while the plane is still flying.
     if (
       !c &&
+      !this.ditched &&
       !this.player &&
       (this.controlsLost || this.parts[0].loose || (coreContact && this.impact))
     ) {

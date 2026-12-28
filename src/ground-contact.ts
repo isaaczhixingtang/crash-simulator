@@ -20,12 +20,20 @@ export function groundCorrection(
   // Airport and city have a constant terrain height of zero.
   // Keep the Y component of Vector3.applyQuaternion in the same arithmetic
   // order so even grazing contacts and deterministic replays stay identical.
-  if (map === 0 || map === 1) {
+  if (
+    (map === 0 || map === 1) &&
+    vertices instanceof T.BufferAttribute &&
+    !vertices.normalized &&
+    vertices.itemSize === 3
+  ) {
     const { x, y, z, w } = rotation;
-    for (let i = 0; i < vertices.count; i += stride) {
-      const vx = vertices.getX(i) * scale.x;
-      const vy = vertices.getY(i) * scale.y;
-      const vz = vertices.getZ(i) * scale.z;
+    const { array } = vertices;
+    const { x: sx, y: sy, z: sz } = scale;
+    const step = stride * 3;
+    for (let i = 0; i < array.length; i += step) {
+      const vx = array[i] * sx;
+      const vy = array[i + 1] * sy;
+      const vz = array[i + 2] * sz;
       const tx = 2 * (y * vz - z * vy);
       const ty = 2 * (z * vx - x * vz);
       const tz = 2 * (x * vy - y * vx);
@@ -55,12 +63,30 @@ export function includeGroundContacts(
 ) {
   const vertices = geometry.attributes.position;
   const flat = map === 0 || map === 1;
+  const { x, y, z, w } = rotation;
+  const array =
+    flat &&
+    vertices instanceof T.BufferAttribute &&
+    !vertices.normalized &&
+    vertices.itemSize === 3
+      ? vertices.array
+      : undefined;
   for (let i = 0; i < vertices.count; i++) {
+    if (array) {
+      const vx = array[3 * i],
+        vy = array[3 * i + 1],
+        vz = array[3 * i + 2];
+      const tx = 2 * (y * vz - z * vy);
+      const ty = 2 * (z * vx - x * vz);
+      const tz = 2 * (x * vy - y * vx);
+      if (vy + w * ty + z * tx - x * tz + position.y > 0.07) continue;
+    }
     point
       .fromBufferAttribute(vertices, i)
       .applyQuaternion(rotation)
       .add(position);
-    if (point.y - (flat ? 0 : height(map, point.x, point.z)) > 0.07) continue;
+    if (!array && point.y - (flat ? 0 : height(map, point.x, point.z)) > 0.07)
+      continue;
     bounds.min.x = Math.min(bounds.min.x, point.x);
     bounds.max.x = Math.max(bounds.max.x, point.x);
     bounds.min.y = Math.min(bounds.min.y, point.z);

@@ -110,6 +110,12 @@ const controls = [
   ["R", "Restart"],
   ["Esc", "Back to hangar"],
 ];
+const swimControls = [
+  ["WASD", "Swim"],
+  ["Q / E", "Dive / resurface"],
+  ["Drag mouse", "Look around"],
+  ...controls.slice(-4),
+];
 const explorationControls = [
   ["W / S", "Fly forward / backward"],
   ["A / D", "Strafe left / right"],
@@ -143,7 +149,7 @@ function App() {
     map = s?.map ?? 0,
     play = g?.playing,
     flight = mission(map),
-    player = g?.replay ? undefined : s?.player,
+    player = g?.replay || s?.waterWreck ? undefined : s?.player,
     head = player?.points[2],
     activeEmergencies = [...(s?.events ?? [])].filter(
       (event) => event !== "Midair Collision" && s?.active(event),
@@ -548,7 +554,7 @@ function App() {
                       ? " · " + s.runningEngines + "/" + p.n + " engines online"
                       : "")}
                 {s.water
-                  ? "WATER IMPACT"
+                  ? s.flooding.size ? "WATER IMPACT · FLOODING" : "WATER IMPACT"
                   : s.belly
                     ? s.vel.length() < 1
                       ? "BELLY LANDING · STOPPED"
@@ -594,21 +600,24 @@ function App() {
               </div>
             ) : g.exploring ? (
               <div className="hud exploration">
-                <b>FREE CAMERA</b>
+                <b>
+                  {g.swimming ? (g.depth > 0 ? "UNDERWATER" : "SURFACE SWIMMING") : "FREE CAMERA"}
+                </b>
+                {g.depth > 0 && <span>{g.depth.toFixed(1)} m deep</span>}
                 <span>
                   <kbd>C</kbd> Aircraft
                 </span>
                 <span>
-                  <kbd>WASD</kbd> Move
+                  <kbd>WASD</kbd> {g.swimming ? "Swim" : "Move"}
                 </span>
                 <span>
                   <kbd>Drag mouse</kbd> Look
                 </span>
                 <span>
-                  <kbd>Q</kbd> Descend
+                  <kbd>Q</kbd> {g.swimming ? "Dive" : "Descend"}
                 </span>
                 <span>
-                  <kbd>E</kbd> Ascend
+                  <kbd>E</kbd> {g.swimming ? "Resurface" : "Ascend"}
                 </span>
               </div>
             ) : (
@@ -699,7 +708,7 @@ function App() {
                   : g.view
                     ? "F　Exterior　　E　Leave seat　　Drag　Look　　Q X　Yaw　　H　Flaps"
                     : s.impact || s.controlsLost
-                      ? (g.replay || flight ? "" : "F　Cockpit　　") +
+                      ? (g.replay || flight || s.waterWreck ? "" : "F　Cockpit　　") +
                         "P　Replay　　Space　Slow motion　　R　Restart　　Esc　Hangar"
                       : "W S　Throttle　　 ↑ ↓　Pitch　　 ← →　Roll　　 Q E　Yaw　　 G　Gear　　 H　Flaps　　 F　Cockpit　　 B　Brakes"}
             </div>
@@ -780,7 +789,7 @@ function App() {
               </>
             ) : modal === "Controls" ? (
               <div className="keys">
-                {(g?.exploring ? explorationControls : controls).map(
+                {(g?.swimming ? swimControls : g?.exploring ? explorationControls : controls).map(
                   ([k, t]) => (
                     <div key={k}>
                       <kbd>{k}</kbd>

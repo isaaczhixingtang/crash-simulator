@@ -371,12 +371,11 @@ export function tear(
     for (const hole of holes) {
       const next: Vertex[][] = [];
       for (const polygon of remaining) {
-        if (
-          (bellyRadius || strike) &&
-          hole.planes.some((plane) =>
-            polygon.every((v) => plane.distanceToPoint(v.p) < 0),
-          )
-        ) {
+        // A polygon outside any cutting plane cannot intersect the hole.
+        // Preserve the original triangle instead of subdividing untouched skin.
+        if (hole.planes.some((plane) =>
+          polygon.every((v) => plane.distanceToPoint(v.p) < 0),
+        )) {
           next.push(polygon);
           continue;
         }
