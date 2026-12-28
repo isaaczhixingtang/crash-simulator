@@ -1,6 +1,7 @@
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import type { Plane } from "./fleet";
+import { crowd, figure, stations } from "./occupants";
 import type { Deck } from "./interior";
 
 // Paint the instrument faces once, in a single texture for the active aircraft.
@@ -189,7 +190,11 @@ function fascia(p: Plane, d: Deck) {
   return texture;
 }
 
-export function buildDeck(p: Plane, d: Deck) {
+export function buildDeck(
+  p: Plane,
+  d: Deck,
+  missing: Set<number> | null = new Set(),
+) {
   const root = new T.Group(),
     deck = new T.Group();
   root.add(deck);
@@ -206,12 +211,7 @@ export function buildDeck(p: Plane, d: Deck) {
     cargo,
   } = d;
   deck.scale.setScalar(scale);
-  deck.position.set(
-    0,
-    (p.id === 2 ? 1.04 : solo ? 0.84 : light ? 0.48 : 0.61) * p.r -
-      1.18 * scale,
-    -d.station * p.l,
-  );
+  deck.position.set(0, d.floor, -d.station * p.l);
   const black = 0x171c21,
     metal = 0x87969d,
     trim = 0xd3d3c9,
@@ -256,7 +256,9 @@ export function buildDeck(p: Plane, d: Deck) {
   function wheel(x: number, y: number, z: number, r: number, color: number) {
     box(x, y, z, r, 0.04, r, color, Math.PI / 2, 0, 0, knobs);
   }
+  let index = 0;
   function seatAt(x: number, z: number, width: number, pilot = false) {
+    if (missing?.has(index++)) return;
     const top = pilot ? 1.32 : 1.16;
     box(x, 0.23, z, width * 0.7, 0.4, 0.34, black);
     pad(x, 0.45, z, width * 0.94, 0.15, 0.49, cloth);
@@ -659,5 +661,39 @@ export function buildDeck(p: Plane, d: Deck) {
   add(boxes, new T.BoxGeometry());
   add(pads, new RoundedBoxGeometry(1, 1, 1, 1, 0.14));
   add(knobs, new T.CylinderGeometry(1, 1, 1, 16));
+  if (!missing) return root;
+  const seats = stations(d);
+  // Keep the camera clear of the captain's face and cull distant row groups.
+  for (let start = 0; start < seats.length;) {
+    const end = start === 0 ? 1 : start + 24;
+    const shapes = seats.slice(start, end).flatMap(({ x, z, w, pilot }, i) => {
+      if (missing.has(start + i)) return [];
+      const offset = new T.Matrix4().makeTranslation(x, 0.6, z);
+      return figure(start + i, pilot, w).map((shape) => ({
+        ...shape,
+        matrix: shape.matrix.premultiply(offset),
+      }));
+    });
+    if (shapes.length) {
+      if (start) deck.add(crowd(shapes, true));
+      else {
+        // Keep arms and legs visible when looking down from the pilot seat.
+        deck.add(
+          crowd(
+            shapes.filter((shape) => shape.bone >= 2),
+            true,
+          ),
+        );
+        const captain = crowd(
+          shapes.filter((shape) => shape.bone < 2),
+          true,
+        );
+        captain.name = "captain";
+        deck.add(captain);
+      }
+    }
+    start = end;
+  }
+  root.userData.missing = missing.size;
   return root;
 }

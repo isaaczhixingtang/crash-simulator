@@ -1318,11 +1318,14 @@ test("Cessna roof strike opens only the struck skin and carries the aircraft thr
     assert(escaped && occupants.some((h) => h.pilot && !h.released));
     assert(occupants.every((h) => h.part === part || !h.released));
     const vy = escaped.velocity.y;
+    const seatRotation = escaped.body!.seatRotation.clone();
     advance(s, 90, ["arrowright"]);
     assert(Math.abs(s.roll) > 0.1);
     part.mesh.updateMatrixWorld();
     assert(before.distanceTo(relative()) < 1e-5);
     assert(escaped.velocity.y < vy);
+    assert(escaped.body!.seatPosition.distanceTo(escaped.pos) > 1);
+    assert(escaped.body!.seatRotation.angleTo(seatRotation) > 0.1);
     s.reset();
     assert(!s.cabin && !s.encounter && part.skin === part.intact);
   } finally {
@@ -2015,4 +2018,66 @@ test("released controls retain thrust, roll on the runway and record emergencies
   s.reset();
   assert.deepEqual(run(), first);
   s.dispose();
+});
+
+test("crew-only and passenger layouts keep every seat secured on a normal landing", () => {
+  for (const id of [0, 3, 8, 13, 17]) {
+    const s = new Sim(fleet[id], 0, airport);
+    try {
+      const deck = layout(s.p);
+      s.trigger({ event: "Midair Collision", aircraftId: 18, seed: 6 });
+      const cabin = s.cabin!;
+      assert.equal(
+        cabin.people.length,
+        (deck.solo ? 1 : 2) + (deck.cargo ? 0 : deck.rows.length),
+      );
+      if (deck.solo || deck.cargo) assert(cabin.people.every((h) => h.pilot));
+      s.gear = true;
+      s.gearProgress = 1;
+      s.pos.y = s.p.r * 2.7 + 0.01;
+      s.vel.y = -3;
+      advance(s, 65);
+      assert(s.ground, s.p.name);
+      assert(!cabin.missing.size && !s.cabin?.missing.size);
+    } finally {
+      s.dispose();
+    }
+  }
+});
+
+test("ground breakup separates seats, articulates limbs, settles and replays after reset", () => {
+  const s = fresh();
+  function run() {
+    advance(s, 108, ["arrowup"]);
+    advance(s, 146);
+    const cabin = s.cabin!;
+    assert(cabin.missing.size > 0 && cabin.missing.size <= 24);
+    const h = cabin.people.find((h) => h.outside)!;
+    const body = h.body!;
+    const wristToShoulder = () => body.points[3].distanceTo(body.points[5]);
+    const initial = wristToShoulder();
+    const rotation = body.seatRotation.clone();
+    advance(s, 35);
+    assert(Math.abs(wristToShoulder() - initial) > 0.001);
+    assert(body.seatRotation.angleTo(rotation) > 0.1);
+    assert(body.seatPosition.distanceTo(h.pos) > 0.35);
+    const snapshot = [
+      body.seatPosition.toArray(),
+      body.seatRotation.toArray(),
+      ...body.points.map((p) => p.toArray()),
+    ];
+    for (let i = 0; i < 1200 && !body.sleeping; i++) cabin.step(dt, s.vel, 0);
+    assert(body.sleeping);
+    assert(body.points.every((p) => p.y >= height(0, p.x, p.z)));
+    return snapshot;
+  }
+  try {
+    const first = run();
+    const old = s.cabin!.root;
+    s.reset();
+    assert(!old.parent && !s.cabin);
+    assert.deepEqual(run(), first);
+  } finally {
+    s.dispose();
+  }
 });
