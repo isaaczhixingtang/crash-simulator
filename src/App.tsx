@@ -143,6 +143,8 @@ function App() {
     map = s?.map ?? 0,
     play = g?.playing,
     flight = mission(map),
+    player = g?.replay ? undefined : s?.player,
+    head = player?.points[2],
     activeEmergencies = [...(s?.events ?? [])].filter(
       (event) => event !== "Midair Collision" && s?.active(event),
     );
@@ -228,7 +230,9 @@ function App() {
               className="emergency"
               title="Emergencies"
               aria-label="Emergencies"
-              disabled={g.replay || s?.controlsLost || s?.parts[0].loose}
+              disabled={
+                g.replay || !!player || s?.controlsLost || s?.parts[0].loose
+              }
               onClick={() => dialog("Emergencies")}
             >
               <TriangleAlert /> Emergencies
@@ -240,7 +244,7 @@ function App() {
               <RotateCcw />
             </button>
             <button
-              disabled={g.exploring || !!g.view}
+              disabled={g.exploring || !!g.view || !!player}
               className={g.gearCamera ? "active" : ""}
               aria-label="Landing gear camera"
               aria-pressed={g.gearCamera}
@@ -530,6 +534,7 @@ function App() {
                 }
               >
                 {g.replay ? (g.paused ? "REPLAY COMPLETE " : "REPLAY　") : ""}
+                {player && (player.grounded ? "YOU DIED · " : "FALLING · ")}
                 {s.controlsLost && "CONTROLS LOST"}
                 {s.controlsLost &&
                   (s.impact || activeEmergencies.length > 0) &&
@@ -576,9 +581,23 @@ function App() {
                 </div>
               )}
             </div>
-            {g.exploring ? (
+            {head && (g.view || !g.exploring) ? (
+              <div className="hud exploration">
+                <b>{g.view ? "FIRST PERSON" : "EXTERIOR"}</b>
+                <span>
+                  {Math.max(
+                    0,
+                    Math.round(head.y - height(map, head.x, head.z)),
+                  )}{" "}
+                  m AGL
+                </span>
+              </div>
+            ) : g.exploring ? (
               <div className="hud exploration">
                 <b>FREE CAMERA</b>
+                <span>
+                  <kbd>C</kbd> Aircraft
+                </span>
                 <span>
                   <kbd>WASD</kbd> Move
                 </span>
@@ -670,14 +689,19 @@ function App() {
               </>
             )}
             <div className="tips">
-              {g.walking
-                ? "UNATTENDED　·　WASD　Walk　　Drag　Look　　" +
-                  (g.view?.near ? "E　Sit down" : "Return to pilot seat")
-                : g.view
-                  ? "F　Exterior　　E　Leave seat　　Drag　Look　　Q X　Yaw　　H　Flaps"
-                  : s.impact || s.controlsLost
-                    ? "P　Replay　　Space　Slow motion　　R　Restart　　Esc　Hangar"
-                    : "W S　Throttle　　 ↑ ↓　Pitch　　 ← →　Roll　　 Q E　Yaw　　 G　Gear　　 H　Flaps　　 F　Cockpit　　 B　Brakes"}
+              {player
+                ? (g.view ? "F　Exterior　　Drag　Look" : "F　First person") +
+                  "　　P　Replay　　Space　Slow motion　　R　Restart　　Esc　Hangar"
+                : g.walking
+                  ? (!flight && s.events.size ? "F　Exterior　　" : "") +
+                    "UNATTENDED　·　WASD　Walk　　Drag　Look　　" +
+                    (g.view?.near ? "E　Sit down" : "Return to pilot seat")
+                  : g.view
+                    ? "F　Exterior　　E　Leave seat　　Drag　Look　　Q X　Yaw　　H　Flaps"
+                    : s.impact || s.controlsLost
+                      ? (g.replay || flight ? "" : "F　Cockpit　　") +
+                        "P　Replay　　Space　Slow motion　　R　Restart　　Esc　Hangar"
+                      : "W S　Throttle　　 ↑ ↓　Pitch　　 ← →　Roll　　 Q E　Yaw　　 G　Gear　　 H　Flaps　　 F　Cockpit　　 B　Brakes"}
             </div>
           </>
         )

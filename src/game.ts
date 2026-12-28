@@ -44,12 +44,16 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     acc = 0,
     lastUpdate = 0;
   let interior: T.Group | undefined;
-  function leaveDeck() {
+  function removeInterior() {
     if (!interior) return;
     blur();
     scene.remove(interior);
     dispose(interior);
     interior = undefined;
+  }
+  function leaveDeck() {
+    if (!game.view) return;
+    removeInterior();
     game.view = undefined;
     game.walking = false;
     camera.near = 0.65;
@@ -60,6 +64,15 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
   const movement = new Set<string>();
   const direction = new T.Vector3();
   let detached = false;
+  let followWreck = false;
+  function damagedDeck() {
+    return (
+      sim.controlsLost ||
+      sim.parts[0].loose ||
+      sim.parts[2].loose ||
+      sim.parts[3].loose
+    );
+  }
   let brushColor = "#e13b45",
     brushSize = 0.05;
   camera.rotation.order = "YXZ";
@@ -201,7 +214,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       pending.length = 0;
       index = 0;
       blur();
-      detached = false;
+      detached = followWreck = false;
       game.exploring = false;
       yaw = 0;
       zoom = 1;
@@ -240,42 +253,47 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       if (k === "r") game.start();
       if (k === "p") game.start(true, true);
       if (k === " ") game.slow = !game.slow;
-      if (game.exploring) {
-        if (!game.paused && ["w", "a", "s", "d", "q", "e"].includes(k)) {
-          detached = true;
-          movement.add(k);
-        }
-        update();
-        return;
-      }
       const view = game.view;
       if (game.paused) return;
       if (
         k === "f" &&
         !game.replay &&
-        !game.walking &&
-        !sim.controlsLost &&
-        !sim.parts[0].loose &&
-        !sim.parts[2].loose &&
-        !sim.parts[3].loose
+        (!game.walking || (!mission(sim.map) && sim.events.size)) &&
+        (!mission(sim.map) || !damagedDeck())
       ) {
+        detached = followWreck = false;
         if (view) leaveDeck();
         else {
           blur();
           game.mouse = game.gearCamera = false;
           game.view = new Walker(layout(sim.p));
-          interior = buildDeck(
-            sim.p,
-            game.view.deck,
-            mission(sim.map) ? null : sim.cabin?.missing,
-          );
-          scene.add(interior);
+          if (!sim.player) {
+            interior = buildDeck(
+              sim.p,
+              game.view.deck,
+              mission(sim.map) ? null : sim.cabin?.missing,
+            );
+            scene.add(interior);
+          }
           camera.near = 0.025;
           camera.fov = 76;
         }
         update();
         return;
       }
+      if (game.exploring && !view) {
+        if (k === "c") {
+          detached = false;
+          followWreck = true;
+        }
+        if (["w", "a", "s", "d", "q", "e"].includes(k)) {
+          detached = true;
+          movement.add(k);
+        }
+        update();
+        return;
+      }
+      if (sim.player && !game.replay) return;
       if (view && k === "e" && (!game.walking || view.near)) {
         blur();
         game.walking = !game.walking;
@@ -677,17 +695,25 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       keys.delete("h");
       const vy = sim.vel.y;
       if (game.walking) game.view?.step(movement, dt);
+      const aboard = !sim.player;
       sim.step(...input);
-      if (
-        game.view &&
-        (sim.controlsLost ||
-          sim.parts[0].loose ||
-          sim.parts[2].loose ||
-          sim.parts[3].loose)
-      )
-        leaveDeck();
+      if (c && game.view && damagedDeck()) leaveDeck();
+      if (aboard && sim.player && !game.replay) {
+        blur();
+        game.mouse = game.gearCamera = false;
+        if (interior) {
+          removeInterior();
+          game.walking = false;
+          game.view = new Walker(layout(sim.p));
+        }
+      }
       // A wing strike can leave the aircraft flyable. Wait for core breakup.
-      if (!c && !game.replay && !game.exploring && sim.parts[0].loose) {
+      if (
+        !c &&
+        !game.replay &&
+        !game.exploring &&
+        (sim.parts[0].loose || sim.player?.grounded)
+      ) {
         blur();
         game.mouse = game.gearCamera = false;
         game.exploring = true;
@@ -711,7 +737,11 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       }
     }
     game.warning =
-      play && !shot && !game.paused && !(c?.water && sim.vel.y >= -4.8)
+      play &&
+      !shot &&
+      !sim.player &&
+      !game.paused &&
+      !(c?.water && sim.vel.y >= -4.8)
         ? terrainWarning(sim)
         : undefined;
     if (
@@ -746,7 +776,32 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
         q.mesh.position.copy(q.home).add(sim.pos);
       }
     }
-    if (game.view && interior) {
+    const body = !game.replay && sim.player;
+    if (body && game.view) {
+      // Use the head bone's scale and rotation, with the eye just beyond the face.
+      camera.position.set(0, 0.64, -0.2).applyMatrix4(body.frames[1]);
+      camera.position.y = Math.max(
+        camera.position.y,
+        height(sim.map, camera.position.x, camera.position.z) + 0.08,
+      );
+      camera.quaternion.setFromRotationMatrix(
+        new T.Matrix4().extractRotation(body.frames[1]),
+      );
+      camera.rotateY(game.view.yaw);
+      camera.rotateX(game.view.pitch);
+    } else if (body && !detached && !followWreck) {
+      const center = body.points[1];
+      camera.up.set(0, 1, 0);
+      camera.position
+        .set(-2.7, 1.15, 1.9)
+        .applyAxisAngle(camera.up, yaw)
+        .add(center);
+      camera.position.y = Math.max(
+        camera.position.y,
+        height(sim.map, camera.position.x, camera.position.z) + 0.4,
+      );
+      camera.lookAt(center);
+    } else if (game.view && interior) {
       const { deck, x, z, yaw: look, pitch } = game.view;
       if (!c && interior.userData.missing !== (sim.cabin?.missing.size ?? 0)) {
         scene.remove(interior);

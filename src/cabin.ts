@@ -164,6 +164,18 @@ export class Cabin {
       this.root.add(mesh);
     }
   }
+  // Station zero is the captain. A breakup or puncture may already have
+  // released that same occupant earlier in this physics step.
+  releasePlayer(velocity: T.Vector3, dt: number) {
+    const h = this.people[0];
+    if (h.released) return;
+    const kick = new V(-7, 2, -3).applyQuaternion(h.part.mesh.quaternion);
+    this.release(h, kick.add(velocity), dt);
+    if (this.groups.has(h.part)) this.rebuild(h.part);
+  }
+  private get remaining() {
+    return 24 - this.missing.size - Number(!this.people[0].released);
+  }
   breakup(
     part: Part,
     velocity: T.Vector3,
@@ -173,7 +185,7 @@ export class Cabin {
   ) {
     const rows = this.people.filter((h) => h.part === part && !h.released);
     // Sample across the section instead of spending the whole budget on one row.
-    const count = Math.min(rows.length, 12, 24 - this.missing.size);
+    const count = Math.min(rows.length, 12, this.remaining);
     for (let i = 0; i < count; i++) {
       const h = rows[Math.floor((i * rows.length) / count)];
       const kick = new V(
@@ -212,7 +224,7 @@ export class Cabin {
         radius <= 0 ||
         distance > radius * 1.72 ||
         released >= Math.ceil(power / 14) ||
-        this.missing.size >= 24
+        this.remaining <= 0
       )
         continue;
       const lateral = h.seat.clone().sub(point).projectOnPlane(normal);

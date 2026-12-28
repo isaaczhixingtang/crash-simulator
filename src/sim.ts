@@ -151,6 +151,9 @@ export class Sim {
     this.cabin = new Cabin(this.p, this.parts);
     this.root.add(this.cabin.root);
   }
+  get player() {
+    return mission(this.map) ? undefined : this.cabin?.people[0].body;
+  }
   get controlsLost() {
     return this.parts[1].loose;
   }
@@ -1810,6 +1813,7 @@ export class Sim {
     }
     if (this.belly) this.scrape(speed);
 
+    let coreContact = false;
     for (const q of this.parts) {
       const m = q.mesh,
         x = m.position;
@@ -1947,6 +1951,7 @@ export class Sim {
           speed * (water ? 0.52 : q.kind === "gear" ? 0.07 : 0.27);
         if (force > 2) this.hit(q, force, water, normal);
         if (q.kind === "core") {
+          coreContact = true;
           this.pos.y = h + q.radius;
           this.vel.y *= -0.21;
           this.vel.multiplyScalar(0.82);
@@ -2037,6 +2042,15 @@ export class Sim {
     }
     this.updateFractures();
     for (const encounter of this.encounters) this.stepEncounter(encounter);
+    // An isolated wing strike can set impact while the plane is still flying.
+    if (
+      !c &&
+      !this.player &&
+      (this.controlsLost || this.parts[0].loose || (coreContact && this.impact))
+    ) {
+      this.addCabin();
+      this.cabin!.releasePlayer(this.vel, dt);
+    }
     this.cabin?.step(dt, this.vel, this.map);
     this.fragments.step(this.map, dt);
     if (this.parts[0].loose) {
