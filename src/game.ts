@@ -83,6 +83,9 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       sim.parts[3].loose
     );
   }
+  function terminalCrash() {
+    return sim.parts[0].loose || sim.player?.grounded === true;
+  }
   let brushColor = "#e13b45",
     brushSize = 0.05;
   camera.rotation.order = "YXZ";
@@ -149,6 +152,15 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     sound: false,
     gearCamera: false,
     warning: undefined as ReturnType<typeof terrainWarning>,
+    get canToggleFirstPerson(): boolean {
+      const historical = mission(sim.map);
+      return (
+        !game.replay &&
+        !terminalCrash() &&
+        (!game.walking || (!historical && sim.events.size > 0)) &&
+        (!historical || !damagedDeck())
+      );
+    },
     pause(value: boolean) {
       game.paused = value;
       if (value) {
@@ -274,13 +286,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       if (k === " ") game.slow = !game.slow;
       const view = game.view;
       if (game.paused) return;
-      if (
-        k === "f" &&
-        !game.replay &&
-        !sim.waterWreck &&
-        (!game.walking || (!mission(sim.map) && sim.events.size)) &&
-        (!mission(sim.map) || !damagedDeck())
-      ) {
+      if (k === "f" && game.canToggleFirstPerson) {
         detached = followWreck = false;
         if (view) leaveDeck();
         else {
@@ -719,7 +725,10 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       const aboard = !sim.player;
       const wasWaterWreck = sim.waterWreck;
       sim.step(...input);
-      if (c && game.view && damagedDeck()) leaveDeck();
+      // A wing strike can leave the aircraft flyable. Wait for core breakup
+      // or for the player's fall to end.
+      const crashed = terminalCrash();
+      if (crashed || (c && damagedDeck())) leaveDeck();
       if (aboard && sim.player && !game.replay) {
         blur();
         game.mouse = game.gearCamera = false;
@@ -731,16 +740,9 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       }
       if (sim.waterWreck && !wasWaterWreck && !game.replay) {
         waterReplayStart = Math.max(0, history.length - 135);
-        leaveDeck();
         followWreck = true;
       }
-      // A wing strike can leave the aircraft flyable. Wait for core breakup.
-      if (
-        !c &&
-        !game.replay &&
-        !game.exploring &&
-        (sim.parts[0].loose || sim.player?.grounded)
-      ) {
+      if (!c && !game.replay && !game.exploring && crashed) {
         blur();
         game.mouse = game.gearCamera = false;
         game.exploring = true;

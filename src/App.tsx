@@ -699,18 +699,24 @@ function App() {
             )}
             <div className="tips">
               {player
-                ? (g.view ? "F　Exterior　　Drag　Look" : "F　First person") +
-                  "　　P　Replay　　Space　Slow motion　　R　Restart　　Esc　Hangar"
+                ? (g.canToggleFirstPerson
+                    ? g.view
+                      ? "F　Exterior　　Drag　Look　　"
+                      : "F　First person　　"
+                    : "") +
+                  "P　Replay　　Space　Slow motion　　R　Restart　　Esc　Hangar"
                 : g.walking
-                  ? (!flight && s.events.size ? "F　Exterior　　" : "") +
+                  ? (g.canToggleFirstPerson ? "F　Exterior　　" : "") +
                     "UNATTENDED　·　WASD　Walk　　Drag　Look　　" +
                     (g.view?.near ? "E　Sit down" : "Return to pilot seat")
                   : g.view
                     ? "F　Exterior　　E　Leave seat　　Drag　Look　　Q X　Yaw　　H　Flaps"
                     : s.impact || s.controlsLost
-                      ? (g.replay || flight || s.waterWreck ? "" : "F　Cockpit　　") +
+                      ? (g.canToggleFirstPerson && !flight ? "F　Cockpit　　" : "") +
                         "P　Replay　　Space　Slow motion　　R　Restart　　Esc　Hangar"
-                      : "W S　Throttle　　 ↑ ↓　Pitch　　 ← →　Roll　　 Q E　Yaw　　 G　Gear　　 H　Flaps　　 F　Cockpit　　 B　Brakes"}
+                      : "W S　Throttle　　 ↑ ↓　Pitch　　 ← →　Roll　　 Q E　Yaw　　 G　Gear　　 H　Flaps　　 " +
+                        (g.canToggleFirstPerson ? "F　Cockpit　　 " : "") +
+                        "B　Brakes"}
             </div>
           </>
         )
@@ -789,14 +795,19 @@ function App() {
               </>
             ) : modal === "Controls" ? (
               <div className="keys">
-                {(g?.swimming ? swimControls : g?.exploring ? explorationControls : controls).map(
-                  ([k, t]) => (
+                {(g?.swimming
+                  ? swimControls
+                  : g?.exploring
+                    ? explorationControls
+                    : controls
+                )
+                  .filter(([k]) => k !== "F" || !play || g?.canToggleFirstPerson)
+                  .map(([k, t]) => (
                     <div key={k}>
                       <kbd>{k}</kbd>
                       {t}
                     </div>
-                  ),
-                )}
+                  ))}
               </div>
             ) : (
               <>
