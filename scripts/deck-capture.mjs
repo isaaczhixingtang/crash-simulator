@@ -90,9 +90,6 @@ try {
       flight.key("e");
       renderFrame();
     }, id);
-    await page
-      .waitForResponse((r) => r.url().endsWith("faces.jpg"), { timeout: 1000 })
-      .catch(() => {});
     await page.evaluate(() => renderFrame());
   };
   const pose = async (params) =>

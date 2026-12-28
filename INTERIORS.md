@@ -32,7 +32,7 @@ The aircraft links point to cockpit photos, training material and family referen
 | [Boeing 727](https://secure.boeingimages.com/archive/727-200-Flight-Deck-2F3XC5YIRZH.html) | Narrow analog deck, three levers and a 3+3 cabin | [View](outputs/cockpits/26.png) |
 | [Ilyushin Il-62](https://commons.wikimedia.org/wiki/File%3AIL62_3.jpg) | Teal analog panel, four levers and a 3+3 cabin | [View](outputs/cockpits/27.png) |
 
-The shared seated and ragdoll figures use original procedural geometry and generated texture atlases for 16 fictional adult faces (`public/faces.jpg`), hair and clothing (`public/wardrobe.jpg`).
+The shared seated and ragdoll figures use procedural geometry, four drawn expressions across four skin tones, and a texture atlas for hair and clothing (`public/wardrobe.jpg`).
 
 Run `npm run build` followed by `node scripts/interior-browser.mjs` to exercise the bundled game in Chrome without a server. Set `VIDEO=1` to record the 737 flight instead. Set `GAME_URL` to exercise a running Preview.
 
