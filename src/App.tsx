@@ -93,9 +93,13 @@ const controls = [
   ["W / S", "Throttle up / down"],
   ["↑ / ↓", "Pitch down / up"],
   ["← / →", "Roll left / right"],
-  ["Q / E", "Yaw left / right"],
+  ["Q / E", "Exterior rudder"],
+  ["Q / X", "Cockpit rudder"],
+  ["F", "Cockpit / exterior from seat"],
+  ["E", "Leave seat / sit nearby"],
+  ["WASD", "Walk · drag to look"],
   ["G", "Landing gear"],
-  ["F", "Flaps"],
+  ["H", "Flaps"],
   ["B", "Hold brakes"],
   ["M", "Mouse steering"],
   ["Drag / Scroll", "Orbit / zoom"],
@@ -236,7 +240,7 @@ function App() {
               <RotateCcw />
             </button>
             <button
-              disabled={g.exploring}
+              disabled={g.exploring || !!g.view}
               className={g.gearCamera ? "active" : ""}
               aria-label="Landing gear camera"
               aria-pressed={g.gearCamera}
@@ -666,9 +670,14 @@ function App() {
               </>
             )}
             <div className="tips">
-              {s.impact || s.controlsLost
-                ? "P　Replay　　Space　Slow motion　　R　Restart　　Esc　Hangar"
-                : "W S　Throttle　　 ↑ ↓　Pitch　　 ← →　Roll　　 Q E　Yaw　　 G　Gear　　 F　Flaps　　 B　Brakes"}
+              {g.walking
+                ? "UNATTENDED　·　WASD　Walk　　Drag　Look　　" +
+                  (g.view?.near ? "E　Sit down" : "Return to pilot seat")
+                : g.view
+                  ? "F　Exterior　　E　Leave seat　　Drag　Look　　Q X　Yaw　　H　Flaps"
+                  : s.impact || s.controlsLost
+                    ? "P　Replay　　Space　Slow motion　　R　Restart　　Esc　Hangar"
+                    : "W S　Throttle　　 ↑ ↓　Pitch　　 ← →　Roll　　 Q E　Yaw　　 G　Gear　　 H　Flaps　　 F　Cockpit　　 B　Brakes"}
             </div>
           </>
         )

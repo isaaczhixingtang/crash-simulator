@@ -1580,6 +1580,9 @@ export class Sim {
       this.yaw = angles.y;
       this.impactSpin.multiplyScalar(1 - 1.6 * dt);
     }
+    // A full tank gives one simulated hour at full power with all engines running.
+    const burn = (this.throttle * enginePower * dt) / (p.n * 3600);
+    this.fuel = Math.max(0, this.fuel - burn);
     if (this.events.has("Fuel leak") && this.fuel > 0) {
       this.fuel = Math.max(0, this.fuel - 0.075 * dt);
       if (this.rand() < 0.4)

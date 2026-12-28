@@ -4,6 +4,8 @@ import * as T from "three";
 import assert from "node:assert/strict";
 import { Sim as FlightSim, emergencies, type EmergencyAction } from "../src/sim";
 import { terrainWarning } from "../src/terrain-warning";
+import { layout, Walker } from "../src/interior";
+import { dt } from "../src/sim";
 import { fleet } from "../src/fleet";
 import { world, height } from "../src/world";
 import { structureContact } from "../src/structure-contact";
@@ -228,7 +230,8 @@ test("five emergency inputs are deterministic and reset across engine layouts", 
           break;
         case "Engine failure":
           assert.equal(s.runningEngines, s.p.n - 1);
-          assert.equal(s.fuel, 1);
+          const expected = 1 - (61 * dt * s.throttle * (s.p.n - 1)) / (3600 * s.p.n);
+          assert(Math.abs(s.fuel - expected) < 1e-10);
           assert(s.particles.some((a) => a.type === "smoke"));
           break;
         case "Engine fire":
@@ -1964,4 +1967,52 @@ test("roof scrapes shed skin, retain support through overlap and split on a deep
       }
     }
   }
+});
+
+test("each interior has a reachable seat, continuous aisle and bounded movement", () => {
+  for (const plane of fleet) {
+    const deck = layout(plane);
+    const walker = new Walker(deck);
+    assert(walker.near && walker.allowed(walker.x, walker.z), plane.name);
+    assert(!walker.allowed(deck.width + deck.half, walker.z));
+    assert(!walker.allowed(0, deck.back + 1));
+    for (const row of deck.rows) assert(!walker.allowed(row.x, row.z));
+    const aft = new Set(["s"]);
+    if (deck.light || deck.solo) {
+      for (let i = 0; i < 90; i++) walker.step(aft, dt);
+      assert(walker.z > 0 && walker.z < (deck.solo ? 0.13 : 1.44));
+      continue;
+    }
+    // For twin aisles, move into the port aisle in the entry vestibule.
+    const aisle = deck.rows.filter(row => row.z === deck.rows[0].z)
+      .find((row, i, seats) => i && row.x - seats[i - 1].x > row.w + 0.3);
+    assert(aisle, plane.name);
+    for (let i = 0; i < 90 && walker.z < 1.83; i++) walker.step(aft, dt);
+    assert(walker.z >= 1.83, plane.name);
+    const target = aisle.x - aisle.w / 2 - 0.31;
+    const left = new Set(["a"]);
+    for (let i = 0; i < 120 && walker.x > target; i++) walker.step(left, dt);
+    for (let i = 0; i < 4000; i++) walker.step(aft, dt);
+    assert(walker.z > deck.back - 0.2 && !walker.near, plane.name);
+  }
+});
+
+test("released controls retain thrust, roll on the runway and record emergencies deterministically", () => {
+  const s = new FlightSim(fleet[0], 0, airport);
+  function run() {
+    for (let i = 0; i < 130; i++) s.step(["w"]);
+    const z = s.pos.z, fuel = s.fuel, throttle = s.throttle;
+    for (let i = 0; i < 90; i++) s.step([]);
+    assert(s.ground && s.pos.z < z && s.fuel < fuel);
+    assert.equal(s.throttle, throttle);
+    s.step([], 0, 0, "Fuel leak");
+    assert(s.events.has("Fuel leak"));
+    s.step([], 0, 0, "Cockpit separation");
+    assert(s.controlsLost);
+    return [s.pos.toArray(), s.vel.toArray(), s.fuel, s.time];
+  }
+  const first = run();
+  s.reset();
+  assert.deepEqual(run(), first);
+  s.dispose();
 });

@@ -11,6 +11,8 @@ import { recoveryResult } from "./recovery";
 import * as T from "three";
 import { factoryLivery, fleet } from "./fleet";
 import { height, sky, world } from "./world";
+import { layout, Walker } from "./interior";
+import { buildDeck } from "./deck";
 import { Sim, dt, clamp, type EmergencyAction } from "./sim";
 import { dispose } from "./dispose";
 import { terrainWarning, warningAudio } from "./terrain-warning";
@@ -41,6 +43,19 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     previous = 0,
     acc = 0,
     lastUpdate = 0;
+  let interior: T.Group | undefined;
+  function leaveDeck() {
+    if (!interior) return;
+    blur();
+    scene.remove(interior);
+    dispose(interior);
+    interior = undefined;
+    game.view = undefined;
+    game.walking = false;
+    camera.near = 0.65;
+    camera.fov = 38;
+    camera.updateProjectionMatrix();
+  }
   const keys = new Set<string>();
   const movement = new Set<string>();
   const direction = new T.Vector3();
@@ -97,6 +112,8 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       game.film = 0;
       update();
     },
+    view: undefined as Walker | undefined,
+    walking: false,
     exploring: false,
     playing: false,
     slow: false,
@@ -110,8 +127,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       game.paused = value;
       if (value) {
         calloutAudio?.stop();
-        movement.clear();
-        drag = false;
+        blur();
       }
     },
     emergency(action: EmergencyAction) {
@@ -180,6 +196,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       if (!replay) history = [];
       calloutAudio?.stop();
       game.warning = undefined;
+      leaveDeck();
       sim.reset();
       pending.length = 0;
       index = 0;
@@ -231,6 +248,44 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
         update();
         return;
       }
+      const view = game.view;
+      if (game.paused) return;
+      if (
+        k === "f" &&
+        !game.replay &&
+        !game.walking &&
+        !sim.controlsLost &&
+        !sim.parts[0].loose &&
+        !sim.parts[2].loose &&
+        !sim.parts[3].loose
+      ) {
+        if (view) leaveDeck();
+        else {
+          blur();
+          game.mouse = game.gearCamera = false;
+          game.view = new Walker(layout(sim.p));
+          interior = buildDeck(sim.p, game.view.deck);
+          scene.add(interior);
+          camera.near = 0.025;
+          camera.fov = 76;
+        }
+        update();
+        return;
+      }
+      if (view && k === "e" && (!game.walking || view.near)) {
+        blur();
+        game.walking = !game.walking;
+        game.view = new Walker(view.deck);
+        if (game.walking && !view.deck.solo && !view.deck.light)
+          game.view.yaw = Math.PI;
+        update();
+        return;
+      }
+      if (game.walking) {
+        if (["w", "a", "s", "d"].includes(k)) movement.add(k);
+        return;
+      }
+      if (view && ["m", "c", "v"].includes(k)) return;
       if (k === "m") game.mouse = !game.mouse;
       if (k === "v") game.gearCamera = !game.gearCamera;
       if (k === "c") {
@@ -245,10 +300,10 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
           "w",
           "s",
           "q",
-          "e",
+          view ? "x" : "e",
           "b",
           "g",
-          "f",
+          "h",
           "arrowup",
           "arrowdown",
           "arrowleft",
@@ -259,6 +314,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       update();
     },
     destroy() {
+      leaveDeck();
       cancelAnimationFrame(frame);
       scene.remove(sim.root);
       sim.dispose();
@@ -278,10 +334,11 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
   }
   function keyUp(e: KeyboardEvent) {
     movement.delete(e.key.toLowerCase());
-    if (!["g", "f"].includes(e.key.toLowerCase()))
+    if (!["g", "h"].includes(e.key.toLowerCase()))
       keys.delete(e.key.toLowerCase());
   }
   function replaceAircraft(id: number, map: number, livery?: Livery | null) {
+    leaveDeck();
     const env = sim.map === map ? sim.env : world(map);
     if (env !== sim.env) {
       scene.remove(sim.env.root);
@@ -383,6 +440,18 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       paint(e);
       return;
     }
+    if (game.view) {
+      if (!drag || game.paused) return;
+      game.view.yaw -= (e.clientX - lastX) * 0.006;
+      game.view.pitch = clamp(
+        game.view.pitch - (e.clientY - lastY) * 0.006,
+        -1.48,
+        1.48,
+      );
+      lastX = e.clientX;
+      lastY = e.clientY;
+      return;
+    }
     if (game.exploring && !game.paused) {
       if (!drag) return;
       detached = true;
@@ -405,7 +474,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     }
   };
   canvas.onwheel = (e) => {
-    if (game.exploring) return;
+    if (game.exploring || game.view) return;
     zoom = clamp(
       zoom + e.deltaY * 0.001,
       sim.encounter?.contactTime ? 0.055 : 0.49,
@@ -581,7 +650,10 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       const input: Input = game.replay
         ? history[index++]
         : [
-            [...keys],
+            // Record simulator commands, independent of the camera used to fly.
+            game.walking
+              ? []
+              : [...keys].map((k) => (k === "h" ? "f" : k === "x" ? "e" : k)),
             game.mouse ? mx : 0,
             game.mouse ? my : 0,
             pending.shift(),
@@ -598,9 +670,18 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       )
         history.push(input);
       keys.delete("g");
-      keys.delete("f");
+      keys.delete("h");
       const vy = sim.vel.y;
+      if (game.walking) game.view?.step(movement, dt);
       sim.step(...input);
+      if (
+        game.view &&
+        (sim.controlsLost ||
+          sim.parts[0].loose ||
+          sim.parts[2].loose ||
+          sim.parts[3].loose)
+      )
+        leaveDeck();
       // A wing strike can leave the aircraft flyable. Wait for core breakup.
       if (!c && !game.replay && !game.exploring && sim.parts[0].loose) {
         blur();
@@ -661,7 +742,27 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
         q.mesh.position.copy(q.home).add(sim.pos);
       }
     }
-    if (!detached) {
+    if (game.view && interior) {
+      const { deck, x, z, yaw: look, pitch } = game.view;
+      interior.quaternion.copy(sim.parts[0].mesh.quaternion);
+      interior.position.copy(sim.pos);
+      const eye = game.walking
+        ? deck.solo
+          ? 1.31
+          : deck.light
+            ? 1.33
+            : 1.68
+        : 1.18;
+      camera.position.set(
+        game.walking ? x : -deck.seat,
+        eye,
+        game.walking ? z : 0,
+      );
+      interior.children[0].localToWorld(camera.position);
+      camera.quaternion
+        .setFromEuler(new T.Euler(pitch, look, 0, "YXZ"))
+        .premultiply(interior.quaternion);
+    } else if (!detached) {
       // Follow moving debris until the first exploration input.
       frameAircraft(play, scale, shot);
     } else if (!game.paused) {
@@ -691,7 +792,22 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
           if (child.userData.paintLayer)
             child.visible = part.mesh.geometry === part.intact;
     }
-    renderer.render(scene, camera);
+    // Hide only attached hull sections for this draw. Physics also reads mesh visibility.
+    if (interior) {
+      const hull = sim.parts.filter(
+        (q, i) =>
+          !q.loose &&
+          q.mesh.visible &&
+          (i < 5 || (game.view?.deck.light && q.kind === "engine")),
+      );
+      for (const q of hull) q.mesh.visible = false;
+      const cabin = sim.cabin?.root;
+      const visible = cabin?.visible;
+      if (cabin) cabin.visible = false;
+      renderer.render(scene, camera);
+      if (cabin) cabin.visible = !!visible;
+      for (const q of hull) q.mesh.visible = true;
+    } else renderer.render(scene, camera);
     if (play && now - lastUpdate > 80) {
       lastUpdate = now;
       update();

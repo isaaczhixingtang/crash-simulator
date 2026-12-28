@@ -15,10 +15,15 @@ For a [belly landing](evidence/trijets/belly-landing.mp4), select the Boeing 727
 | W / S | Increase / decrease throttle |
 | ↑ / ↓ | Pitch down / up |
 | ← / → | Bank left / right |
-| Q / E | Yaw left / right |
-| G / F | Toggle landing gear / flaps |
+| Q / E | Exterior rudder left / right |
+| F | Enter the cockpit or return to exterior while seated |
+| Q / X | Cockpit rudder left / right |
+| Drag | Look around inside the aircraft |
+| E | Leave the seat or sit again near the pilot position |
+| WASD | Walk relative to your view, within the available space |
+| G / H | Toggle landing gear / flaps |
 | B | Hold brakes |
-| M | Toggle mouse steering. Move toward the screen center to neutralize input |
+| M | Toggle exterior mouse steering. Move toward the screen center to neutralize input |
 | Drag / scroll / C | Orbit / zoom / cycle camera |
 | V | Toggle landing gear camera |
 | Space | Switch between normal and quarter speed |
@@ -92,3 +97,9 @@ Run `GAME_URL=http://localhost:5173 node scripts/map-capture.mjs` with Vite runn
 
 
 The history tests sample each reconstruction, load every environment and fly each recovery with simulated keyboard inputs. To reproduce browser checks, set `GAME_URL` to the running Vite server and run `node scripts/history-browser.mjs` and `node scripts/history-capture.mjs` with Chrome installed. Regenerate the register with `npx tsx scripts/history-evidence.ts`.
+
+### Inside the aircraft
+
+Press F during live flight. Read flight data on the HUD. Panel instruments are decorative. E releases all controls including the brakes. The last throttle setting stays in effect while fuel burns and emergencies continue. There is no autopilot, even on the ground. In larger cabins you start facing aft. Backtrack to the seat and press E to fly again. Fighters allow a small shift under the canopy and light planes have very little room. A separated flight deck or forward fuselage returns you to exterior view. Replay uses the recorded flight commands and an exterior camera.
+
+See the [fleet layout notes and reference links](INTERIORS.md).
