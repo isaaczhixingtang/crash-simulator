@@ -104,6 +104,7 @@ export class Sim {
   impact = 0;
   water = false;
   ditched = false;
+  private waterBreakup?: "unlimited" | "limited" | "spent";
   flooding = new Map<Part, { level: number; fill: ReturnType<typeof cabinWater> }>();
   private wetParts = new Set<Part>();
   private openWaterSections = new Set<Part>();
@@ -788,6 +789,7 @@ export class Sim {
     this.wetParts.clear();
     this.openWaterSections.clear();
     this.ditched = false;
+    this.waterBreakup = undefined;
     this.filmFrame = -1;
     this.holdTime = 0;
     this.touchdown = 0;
@@ -1181,6 +1183,9 @@ export class Sim {
             : 26) *
       (1 + this.p.r * 0.05);
     const freeWater = wet && this.map === 3;
+    const limited =
+      freeWater && (this.waterBreakup === "limited" || this.waterBreakup === "spent");
+    if (limited && q.hp <= 0) return;
     const damage = Math.pow(power / tough, 1.45);
     q.hp -= freeWater ? damage * waterDamageScale(speed, power) : damage;
     q.mesh.material.color.setScalar(Math.max(0.22, q.hp));
@@ -1199,7 +1204,24 @@ export class Sim {
     }
     if (q.hp <= 0) {
       if (q.kind === "core" || !this.impact) this.impact = this.time || dt;
-      this.detach(q, power, normal, false, 1, undefined, freeWater);
+      if (limited) {
+        // Keep failed joints attached for finishDitch. Only the first failure sheds skin.
+        q.hp = 0;
+        if (this.waterBreakup === "limited") {
+          this.waterBreakup = "spent";
+          this.fragments.scatter(
+            q.mesh,
+            this.vel,
+            normal,
+            power,
+            this.p.r,
+            () => this.rand(),
+            1,
+            undefined,
+            3,
+          );
+        }
+      } else this.detach(q, power, normal, false, 1, undefined, freeWater);
       if (power > 33 && q.parent >= 0) {
         const parent = this.parts[q.parent];
         if (!parent.loose) this.hit(parent, power * 0.59, wet, normal, speed);
@@ -2090,6 +2112,8 @@ export class Sim {
         const force =
           Math.max(0, -this.vel.dot(normal)) +
           speed * (water ? 0.52 : q.kind === "gear" ? 0.07 : 0.27);
+        if (water && this.map === 3 && this.filmFrame < 0)
+          this.waterBreakup ??= this.throttle < 0.2 ? "limited" : "unlimited";
         if (force > 2) this.hit(q, force, water, normal);
         if (q.kind === "core") {
           coreContact = true;

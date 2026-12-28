@@ -1,0 +1,13 @@
+✔ water breakup uses throttle at first contact through the entire ditch (629.430583ms)
+ℹ 19.9% throttle, 120 m/s forward, 35 m/s down, peak 3 pieces
+ℹ 20.0% throttle, 120 m/s forward, 35 m/s down, peak 207 pieces
+ℹ 70.0% throttle, 120 m/s forward, 35 m/s down, peak 209 pieces
+ℹ 0.0% throttle, 1 m/s forward, 5 m/s down, peak 0 pieces
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1056.212667

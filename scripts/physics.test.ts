@@ -183,6 +183,49 @@ test("water impact HP loss depends on approach speed and contact force", () => {
   }
 });
 
+test("water breakup uses throttle at first contact through the entire ditch", (t) => {
+  const sim = new FlightSim(fleet[0], 3);
+  const run = (throttle: number, speed = 120, sink = 35, altitude = 8) => {
+    sim.reset();
+    sim.pos.set(0, altitude, 0);
+    sim.vel.set(0, -sink, -speed);
+    sim.throttle = throttle;
+    let peak = 0;
+    let earlyContact = false;
+    const core = sim.parts[0];
+    for (let tick = 0; tick < 180; tick++) {
+      sim.step([]);
+      if (sim.water && !sim.ditched) {
+        earlyContact = true;
+        sim.throttle = throttle < 0.2 ? 0.8 : 0;
+      }
+      const attached = sim.assemblies.get(core) ?? [];
+      const sections = sim.parts.filter(
+        (q) => q !== core && q.loose && q.mesh.visible && !attached.includes(q),
+      );
+      peak = Math.max(peak, sections.length + sim.fragments.pieces.length);
+    }
+    assert(sim.ditched && core.mesh.visible);
+    t.diagnostic(
+      `${(throttle * 100).toFixed(1)}% throttle, ${speed} m/s forward, ${sink} m/s down, peak ${peak} pieces`,
+    );
+    return { peak, earlyContact };
+  };
+  try {
+    const hard = run(0.199);
+    assert(hard.earlyContact);
+    assert(hard.peak > 0 && hard.peak <= 3, `Hard landing shed ${hard.peak} pieces`);
+    assert(sim.parts[0].hp < 1);
+    const attached = sim.assemblies.get(sim.parts[0]) ?? [];
+    assert(sim.parts.slice(1, 5).every((q) => attached.includes(q)));
+    assert(run(0.2).peak > 3);
+    assert(run(0.7).peak > 3);
+    assert.equal(run(0, 1, 5, 2).peak, 0);
+  } finally {
+    sim.dispose();
+  }
+});
+
 test("a ditch floats, breached sections flood faster, and replay reproduces the sinking", () => {
   const sim = new FlightSim(fleet[0], 3);
   const run = (speed: number, sink: number, altitude: number) => {

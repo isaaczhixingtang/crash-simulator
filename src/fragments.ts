@@ -87,9 +87,11 @@ export class Fragments {
       color: T.Color;
       radius: number;
     }[],
+    maxPieces = limit,
   ) {
     const energy = Math.min(1, (power + velocity.length() * 0.14) / 115);
     const count = Math.min(
+      maxPieces,
       limit - this.pieces.length,
       origins ? origins.length : Math.round((18 + energy * 68) * fraction),
     );

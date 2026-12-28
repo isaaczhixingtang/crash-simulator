@@ -1,0 +1,4 @@
+
+> crash-simulator@0.0.0 lint
+> oxlint
+
