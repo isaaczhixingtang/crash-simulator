@@ -1,0 +1,3 @@
+PASS water wreck exits first person and blocks F
+Production controls: Islands impact, surface swimming, dive, and resurface passed
+Controls pause, water-impact replay, and restart passed

@@ -1,0 +1,25 @@
+Wreck camera {"afterImpact":{"firstPerson":true,"near":0.025},"shortcut":"F　Exterior　　Drag　Look　　P　Replay　　Space　Slow motion　　R　Restart　　Esc　Hangar","afterFirstPress":{"firstPerson":false,"near":0.65},"afterSecondPress":{"firstPerson":true,"near":0.025}}
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
+
+  {
++   firstPerson: true,
++   near: 0.025
+-   firstPerson: false,
+-   near: 0.65
+  }
+
+    at file:///Users/isaac/crash-simulator/.worktrees/bro-disable-first-person-after-crash/scripts/emergency-player.mjs:114:12 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: { firstPerson: true, near: 0.025 },
+  expected: { firstPerson: false, near: 0.65 },
+  operator: 'deepStrictEqual',
+  diff: 'simple'
+}
+
+Node.js v24.11.1

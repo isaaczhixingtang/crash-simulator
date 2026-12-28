@@ -5,7 +5,8 @@ import { mkdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import ffmpeg from "@ffmpeg-installer/ffmpeg";
 import assert from "node:assert/strict";
-const dir = "outputs/emergency-player/",
+const regressionOnly = process.argv.includes("--regression-only");
+const dir = process.env.CAMERA_EVIDENCE_DIR ?? "outputs/emergency-player",
   outDir = "node_modules/.tmp/player",
   frames = "node_modules/.tmp/player-frames/";
 for (const path of [dir, frames]) mkdirSync(path, { recursive: true });
@@ -84,7 +85,53 @@ try {
       renderFrame();
     };
   });
-  const shot = async (name) => page.screenshot({ path: dir + name + ".png" });
+  const shot = (name) => page.screenshot({ path: join(dir, name + ".png") });
+  const key = (k) => page.keyboard.press(k);
+  await page.evaluate(() => {
+    air(8);
+    flight.sim.vel.set(0, -55, -72);
+  });
+  await key("f");
+  assert(await page.evaluate(() => !!flight.view));
+  await page.evaluate(() => {
+    for (let i = 0; i < 6; i++) renderFrame(100);
+  });
+  assert(await page.evaluate(() => flight.sim.parts[0].loose));
+  await shot("wreck-after-impact");
+  const cameraState = () =>
+    page.evaluate(() => ({ firstPerson: !!flight.view, near: cam.near }));
+  const afterImpact = await cameraState();
+  const shortcut = await page.locator(".tips").innerText();
+  await key("f");
+  await page.evaluate(() => renderFrame(100));
+  const afterFirstPress = await cameraState();
+  await key("f");
+  await page.evaluate(() => renderFrame(100));
+  const afterSecondPress = await cameraState();
+  await shot("wreck-after-f");
+  const wreck = { afterImpact, shortcut, afterFirstPress, afterSecondPress };
+  console.log("Wreck camera", JSON.stringify(wreck));
+  for (const state of [afterImpact, afterFirstPress, afterSecondPress])
+    assert.deepEqual(state, { firstPerson: false, near: 0.65 });
+  assert.doesNotMatch(shortcut, /F\s+(Exterior|First person|Cockpit)/);
+  console.log(
+    "PASS wreck automatically exits first person, hides F and blocks re-entry",
+  );
+
+  await page.evaluate(() => air(8));
+  await key("f");
+  await key("e");
+  assert(await page.evaluate(() => flight.walking && !!flight.view));
+  await page.evaluate(() => {
+    flight.sim.vel.set(0, -55, -72);
+    for (let i = 0; i < 6; i++) renderFrame(100);
+  });
+  assert(
+    await page.evaluate(() => flight.sim.parts[0].loose && !flight.walking),
+  );
+  assert.deepEqual(await cameraState(), { firstPerson: false, near: 0.65 });
+  console.log("PASS wreck exits cabin walk mode");
+
   const events = await page.evaluate(() => window.eventsToTest);
   for (const event of events) {
     const result = await page.evaluate((event) => {
@@ -116,7 +163,7 @@ try {
       event + JSON.stringify(result),
     );
     console.log("PASS", event, "first person → exterior → first person");
-    if (event === "Cargo explosion") await shot("emergency");
+    if (!regressionOnly && event === "Cargo explosion") await shot("emergency");
   }
   await page.evaluate(() => {
     air();
@@ -136,10 +183,10 @@ try {
   async function record(count, ms = 1000 / 15) {
     for (let i = 0; i < count; i++) {
       await page.evaluate((ms) => renderFrame(ms), ms);
-      await page.screenshot({ path: frames + index++ + ".jpg", quality: 90 });
+      if (!regressionOnly)
+        await page.screenshot({ path: frames + index++ + ".jpg", quality: 90 });
     }
   }
-  const key = (k) => page.keyboard.press(k);
   await page.evaluate(() => {
     air(42);
     flight.emergency("Cargo explosion");
@@ -153,23 +200,28 @@ try {
     flight.emergency("Cockpit separation");
   });
   await record(10);
-  await shot("fall-first-person");
+  if (!regressionOnly) await shot("fall-first-person");
   await key("f");
   await record(12);
-  await shot("fall");
+  if (!regressionOnly) await shot("fall");
   assert(
     await page.evaluate(
       () => flight.sim.player && !flight.sim.player.grounded && !flight.view,
     ),
   );
   await key("f");
+  assert.equal((await cameraState()).firstPerson, true);
   await record(19);
-  await key("f");
   await record(31);
-  await shot("impact");
+  if (!regressionOnly) await shot("impact");
   assert(await page.evaluate(() => flight.sim.player?.grounded));
   assert.match(await page.locator(".status").innerText(), /YOU DIED/);
-  console.log("PASS separation fall, F during fall, ground death");
+  assert.deepEqual(await cameraState(), { firstPerson: false, near: 0.65 });
+  await key("f");
+  assert.deepEqual(await cameraState(), { firstPerson: false, near: 0.65 });
+  console.log(
+    "PASS airborne separation toggle and first-person lockout on ground contact",
+  );
   await key("r");
   assert(
     await page.evaluate(
@@ -180,36 +232,36 @@ try {
         cam.near === 0.65,
     ),
   );
-  await page.evaluate(() => {
-    air(8);
-    flight.sim.vel.set(0, -32, -72);
-    flight.key("f");
-  });
-  await record(5, 50);
-  assert(
-    await page.evaluate(
-      () =>
-        flight.sim.player &&
-        !flight.sim.controlsLost &&
-        flight.view !== undefined,
-    ),
-  );
   await key("f");
-  await record(6, 25);
-  await record(8, 50);
-  await shot("crash");
-  await record(17, 50);
-  console.log("PASS restart and attached cockpit crash");
+  assert.equal((await cameraState()).firstPerson, true);
+  await key("f");
+  assert.deepEqual(await cameraState(), { firstPerson: false, near: 0.65 });
+  console.log("PASS restart restores the first-person toggle");
+  await page.evaluate(() => {
+    air();
+    flight.key("f");
+    flight.emergency("Cockpit separation");
+    renderFrame(100);
+    const player = flight.sim.player;
+    if (!player || player.grounded || !flight.view)
+      throw Error("airborne player");
+    // Advance the separated player to contact while the aircraft stays aloft.
+    for (let i = 0; i < 600 && !player.grounded; i++) player.step(1 / 90, 0);
+    renderFrame(100);
+    if (!player.grounded || flight.sim.parts[0].loose)
+      throw Error("player ground contact with intact airframe");
+  });
+  assert.deepEqual(await cameraState(), { firstPerson: false, near: 0.65 });
+  await key("f");
+  assert.deepEqual(await cameraState(), { firstPerson: false, near: 0.65 });
+  console.log(
+    "PASS grounded player locks first person with the airframe intact",
+  );
   await page.evaluate(() => {
     air(8);
     flight.sim.vel.set(0, -55, -72);
     for (let i = 0; i < 6; i++) renderFrame(100);
     if (!flight.exploring) throw Error("free camera");
-    flight.key("f");
-    renderFrame();
-    if (!flight.view) throw Error("wreck first person");
-    flight.key("f");
-    renderFrame();
     flight.key("e");
     const y = cam.position.y;
     renderFrame(100);
@@ -230,27 +282,28 @@ try {
     if (flight.replay || flight.sim.player || flight.view) throw Error("reset");
   });
   console.log(
-    "PASS wreckage free camera, F, ascend, aircraft framing, separation replay and restart",
+    "PASS wreckage free camera, ascend, aircraft framing, separation replay and restart",
   );
   assert.deepEqual(errors, []);
-  execFileSync(ffmpeg.path, [
-    "-loglevel",
-    "error",
-    "-y",
-    "-framerate",
-    "15",
-    "-i",
-    frames + "%d.jpg",
-    "-frames:v",
-    String(index),
-    "-pix_fmt",
-    "yuv420p",
-    "-c:v",
-    "libx264",
-    "-movflags",
-    "+faststart",
-    dir + "gameplay.mp4",
-  ]);
+  if (!regressionOnly)
+    execFileSync(ffmpeg.path, [
+      "-loglevel",
+      "error",
+      "-y",
+      "-framerate",
+      "15",
+      "-i",
+      frames + "%d.jpg",
+      "-frames:v",
+      String(index),
+      "-pix_fmt",
+      "yuv420p",
+      "-c:v",
+      "libx264",
+      "-movflags",
+      "+faststart",
+      join(dir, "gameplay.mp4"),
+    ]);
 } finally {
   await browser.close();
 }
