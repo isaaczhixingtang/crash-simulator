@@ -1,0 +1,31 @@
+PASS Wing break first person → exterior → first person
+PASS Engine failure first person → exterior → first person
+PASS Engine fire first person → exterior → first person
+PASS Cabin fire first person → exterior → first person
+PASS Cargo explosion first person → exterior → first person
+PASS Midair Collision first person → exterior → first person
+PASS Cockpit separation first person → exterior → first person
+PASS Tail separation first person → exterior → first person
+PASS Hard-over aileron first person → exterior → first person
+PASS Rudder jam first person → exterior → first person
+PASS Elevator jam first person → exterior → first person
+PASS Flap asymmetry first person → exterior → first person
+PASS Landing gear jam first person → exterior → first person
+PASS Fuel leak first person → exterior → first person
+PASS Total engine failure first person → exterior → first person
+PASS Severe turbulence first person → exterior → first person
+PASS Windshear first person → exterior → first person
+PASS Trim runaway first person → exterior → first person
+PASS Hydraulic pressure loss first person → exterior → first person
+PASS Wing icing first person → exterior → first person
+PASS Crosswind gust first person → exterior → first person
+PASS Brake failure first person → exterior → first person
+PASS Main tire blowout first person → exterior → first person
+PASS Throttle stuck first person → exterior → first person
+PASS Flaps jammed first person → exterior → first person
+PASS Airspeed indicator failure first person → exterior → first person
+PASS Compressor surge first person → exterior → first person
+PASS exterior separation and head tracking
+PASS separation fall, F during fall, ground death
+PASS restart and attached cockpit crash
+PASS wreckage free camera, F, ascend, aircraft framing, separation replay and restart

@@ -25,6 +25,7 @@ export class Ragdoll {
   points: T.Vector3[];
   private previous: T.Vector3[];
   frames = bones.map(() => new T.Matrix4());
+  grounded = false;
   sleeping = false;
   private quiet = 0;
   private scale: number;
@@ -131,6 +132,7 @@ export class Ragdoll {
       }
       this.points.forEach((p, i) => {
         if (p.y < floor[i]) {
+          this.grounded = true;
           p.y = floor[i];
           const old = this.previous[i];
           old.y = p.y;

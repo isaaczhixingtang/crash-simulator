@@ -1,0 +1,50 @@
+Before on main 0fe2106
+{
+  event: 'Cargo explosion',
+  stayed: false,
+  reentered: false,
+  playerRagdoll: false,
+  cockpitAttached: true,
+  structuralImpact: false
+}
+{
+  event: 'Cockpit separation',
+  stayed: false,
+  reentered: false,
+  playerRagdoll: false,
+  cockpitAttached: false,
+  structuralImpact: false
+}
+{
+  event: 'Runway crash',
+  stayed: true,
+  reentered: true,
+  playerRagdoll: false,
+  cockpitAttached: true,
+  structuralImpact: true
+}
+After in working tree
+{
+  event: 'Cargo explosion',
+  stayed: true,
+  reentered: true,
+  playerRagdoll: false,
+  cockpitAttached: true,
+  structuralImpact: false
+}
+{
+  event: 'Cockpit separation',
+  stayed: true,
+  reentered: true,
+  playerRagdoll: true,
+  cockpitAttached: false,
+  structuralImpact: false
+}
+{
+  event: 'Runway crash',
+  stayed: true,
+  reentered: true,
+  playerRagdoll: true,
+  cockpitAttached: true,
+  structuralImpact: true
+}

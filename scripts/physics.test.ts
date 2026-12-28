@@ -2081,3 +2081,44 @@ test("ground breakup separates seats, articulates limbs, settles and replays aft
     s.dispose();
   }
 });
+
+test("cockpit separation releases one captain who dies only on ground contact", () => {
+  const s = fresh();
+  try {
+    s.step([], 0, 0, "Cockpit separation");
+    const body = s.player;
+    assert(body && !body.grounded && s.controlsLost);
+    assert.equal(body, s.cabin!.people[0].body);
+    const start = body.points[2].y;
+    advance(s, 180);
+    assert(body.points[2].y < start && !body.grounded);
+    for (let i = 0; i < 900 && !body.grounded; i++) s.step([]);
+    assert(body.grounded && body.points.some((point) => point.y < 0.2));
+    s.hit(s.parts[0], 100);
+    s.step([]);
+    assert.equal(s.player, body);
+    s.reset();
+    assert(!s.player && !s.controlsLost);
+  } finally {
+    s.dispose();
+  }
+});
+
+test("a runway crash releases the player with the cockpit attached, a hard landing does not", () => {
+  const s = fresh();
+  try {
+    s.gear = true;
+    s.gearProgress = 1;
+    s.pos.y = s.p.r * 2.7 + 0.01;
+    s.vel.y = -8;
+    advance(s, 30);
+    assert(s.ground && !s.player);
+    s.reset();
+    s.pos.y = 8;
+    s.vel.set(0, -32, -72);
+    for (let i = 0; i < 45 && !s.player; i++) s.step([]);
+    assert(s.impact && s.player && !s.controlsLost && !s.parts[0].loose);
+  } finally {
+    s.dispose();
+  }
+});
