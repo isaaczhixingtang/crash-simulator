@@ -330,10 +330,14 @@ export class Sim {
         break;
       case "Main tire blowout":
         this.blownTire = q;
+        this.shredTire(q);
+        q.hp *= 0.55;
         break;
       case "Compressor surge":
         this.surgeEngine = q;
         this.surgeUntil = this.time + 2;
+        this.scorchEngine(q);
+        q.hp *= 0.8;
         break;
       case "Wing break":
         this.detach(q, 42, new V(q.side, 0, 0));
@@ -491,6 +495,68 @@ export class Sim {
       aircraft.hit(nose, Math.max(70, power), false, direction);
     }
   }
+  private editSkin(q: Part) {
+    if (q.mesh.geometry !== q.skin) q.mesh.geometry.dispose();
+    if (q.skin === q.intact) q.skin = q.intact.clone();
+    q.mesh.geometry = q.skin;
+    q.fractureMask = 0;
+    this.fractureDirty = true;
+  }
+  private shredTire(q: Part) {
+    if (!q.outerTire) return;
+    const { center, radius, start, end } = q.outerTire;
+    this.editSkin(q);
+    const vertices = q.skin.attributes.position;
+    const v = new V();
+    // Select the outer tread on the first axle in the original mesh, so
+    // earlier dents survive and the hub and neighboring tires stay intact.
+    for (let i = start; i < end; i++) {
+      v.fromBufferAttribute(q.intact.attributes.position, i).sub(center);
+      const radial = Math.hypot(v.y, v.z);
+      if (radial < radius * 0.7) continue;
+      const angle = Math.atan2(v.y, v.z);
+      const strip =
+        Math.max(
+          0,
+          Math.sin(6 * angle + 1.7 * Math.sin(3 * angle) + v.x / radius),
+        ) ** 4;
+      const scale = (0.57 * radius) / radial + strip * 0.55;
+      vertices.setXYZ(
+        i,
+        vertices.getX(i) + q.side * strip * radius * 0.55,
+        vertices.getY(i) + v.y * (scale - 1),
+        vertices.getZ(i) + v.z * (scale - 1),
+      );
+    }
+    vertices.needsUpdate = true;
+    q.skin.computeVertexNormals();
+    q.skin.computeBoundingBox();
+    q.skin.computeBoundingSphere();
+    this.emit(
+      center.clone().applyQuaternion(q.mesh.quaternion).add(q.mesh.position),
+      "spark",
+      12,
+      6,
+    );
+  }
+  private scorchEngine(q: Part) {
+    this.editSkin(q);
+    const { position, color } = q.skin.attributes;
+    const bounds = q.intact.boundingBox!;
+    for (let i = 0; i < position.count; i++) {
+      const aft = (position.getZ(i) - bounds.min.z) / q.size.z;
+      const angle = Math.atan2(position.getY(i), position.getX(i));
+      const soot = clamp(2 * aft + 0.28 * Math.sin(9 * angle) + 0.22, 0, 1);
+      color.setXYZ(
+        i,
+        color.getX(i) * (1 - 0.98 * soot),
+        color.getY(i) * (1 - 0.992 * soot),
+        color.getZ(i) * (1 - 0.996 * soot),
+      );
+    }
+    color.needsUpdate = true;
+    this.emit(q.mesh.position, "smoke", 12, 5);
+  }
   // Local plastic fold around the strike. Keep torn triangles, paint and
   // fracture attributes, and never edit the reset geometry in place.
   crush(q: Part, point: T.Vector3, dv: T.Vector3, damage: number) {
@@ -500,11 +566,7 @@ export class Sim {
     const radius = Math.max(q.radius * 2.6, this.p.r);
     const depth = Math.min(1, damage) * radius * 0.38;
     if (damage < 0.025) return;
-    if (q.mesh.geometry !== q.skin) q.mesh.geometry.dispose();
-    if (q.skin === q.intact) q.skin = q.intact.clone();
-    q.mesh.geometry = q.skin;
-    q.fractureMask = 0;
-    this.fractureDirty = true;
+    this.editSkin(q);
     const vertices = q.skin.attributes.position;
     const v = new V();
     const fuselage = ["core", "hull", "nose", "tail"].includes(q.kind);
@@ -1432,9 +1494,15 @@ export class Sim {
       ? clamp((this.time - this.icingStarted) / 12, 0, 1)
       : 0;
     const vs = p.stall * (1 - 0.19 * flapFraction) * (1 + ice * 0.35);
-    const surge = this.active("Compressor surge")
-      ? this.surgeEngine
-      : undefined;
+    let enginePower = 0;
+    let imbalance = 0;
+    for (const q of live("engine")) {
+      if (this.failed.has(q)) continue;
+      const power =
+        q !== this.surgeEngine ? 1 : this.time < this.surgeUntil ? 0 : 0.65;
+      enginePower += power;
+      imbalance += q.side * power;
+    }
     const tire =
       this.blownTire &&
       !this.blownTire.loose &&
@@ -1489,16 +1557,7 @@ export class Sim {
       dt *
       (rudder * 0.37 * rate * live("fin").length -
         tire * 0.13 +
-        (p.n > 1
-          ? (live("engine").reduce(
-              (sum, q) =>
-                sum + (this.failed.has(q) || q === surge ? 0 : q.side),
-              0,
-            ) *
-              this.throttle *
-              0.22) /
-            p.n
-          : 0) +
+        (p.n > 1 ? (imbalance * this.throttle * 0.22) / p.n : 0) +
         Math.sin(this.roll) * 0.52);
     if (this.belly) {
       this.pitch *= 0.85;
@@ -1532,7 +1591,7 @@ export class Sim {
         : hazard === "spool" && c && this.time < c.onset + 4
           ? 0.1
           : 1) *
-      ((this.throttle * (this.runningEngines - Number(!!surge))) / p.n) *
+      ((this.throttle * enginePower) / p.n) *
       (this.fuel > 0 ? 1 : 0);
     const drag =
       (speed / p.max) ** 2 * (1 + (this.gear ? 0.7 : 0) + 0.9 * flapFraction) +

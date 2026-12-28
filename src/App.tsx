@@ -73,7 +73,7 @@ const scenarios = {
   "Wing icing": [Plane, "Lose lift as ice builds and stall speed rises"],
   "Crosswind gust": [Plane, "Drift sideways for three seconds in flight"],
   "Brake failure": [TriangleAlert, "Lose most wheel braking on the ground"],
-  "Main tire blowout": [TriangleAlert, "Pull to one side during a runway roll"],
+  "Main tire blowout": [TriangleAlert, "Shred a tire, weaken the gear and pull to one side"],
   "Throttle stuck": [Fan, "Lock the throttle at its current setting"],
   "Flaps jammed": [Plane, "Freeze both flaps in their current position"],
   "Airspeed indicator failure": [
@@ -82,7 +82,7 @@ const scenarios = {
   ],
   "Compressor surge": [
     Fan,
-    "Lose thrust on one powered engine for two seconds",
+    "Lose thrust for two seconds, then run at 65% on that engine",
   ],
   Windshear: [
     TriangleAlert,

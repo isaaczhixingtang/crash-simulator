@@ -768,6 +768,82 @@ for (const event of emergencies.slice(17)) {
   });
 }
 
+test("a blowout shreds one tire and lowers the remaining gear impact margin", () => {
+  for (const id of [0, 3, 17]) {
+    const s = new FlightSim(fleet[id], 0, airport);
+    s.vel.z = -20;
+    const gear = s.target("Main tire blowout")!;
+    const { start, end } = gear.outerTire!;
+    const original = gear.intact.attributes.position.array;
+    const power = 8 * (1 + s.p.r * 0.05);
+    s.hit(gear, power);
+    assert(!gear.loose);
+    function roll() {
+      s.reset();
+      assert.equal(gear.mesh.geometry, gear.intact);
+      assert.equal(gear.hp, 1);
+      s.vel.z = -20;
+      gear.hp = 0.9;
+      s.step([], 0, 0, "Main tire blowout");
+      advance(s, 60);
+      assert(!gear.loose && gear.hp > 0 && gear.hp < 0.9);
+      const damaged = gear.skin.attributes.position.array;
+      assert.deepEqual(damaged.slice(0, start * 3), original.slice(0, start * 3));
+      assert.deepEqual(damaged.slice(end * 3), original.slice(end * 3));
+      assert.notDeepEqual(damaged, original);
+      s.hit(gear, power);
+      assert(gear.loose);
+      return damaged.slice();
+    }
+    assert.deepEqual(roll(), roll());
+    s.dispose();
+  }
+});
+
+test("surge leaves repeatable scorch, partial power and asymmetric yaw", () => {
+  for (const id of [0, 3, 17, 22]) {
+    const s = new FlightSim(fleet[id], 0, airport);
+    s.throttle = 1;
+    const engine = s.target("Compressor surge")!;
+    advance(s, 30);
+    const normal = s.vel.length();
+    function run() {
+      s.reset();
+      assert.equal(engine.mesh.geometry, engine.intact);
+      assert.equal(engine.hp, 1);
+      s.throttle = 1;
+      s.trigger("Compressor surge");
+      // Wait at idle, then compare acceleration from the same standing start.
+      s.throttle = 0;
+      advance(s, 200);
+      assert(!s.active("Compressor surge") && !engine.loose);
+      assert.equal(s.runningEngines, s.p.n);
+      s.throttle = 1;
+      advance(s, 30);
+      assert(s.vel.length() > 0 && s.vel.length() < normal);
+      if (s.p.n > 1) assert(s.yaw * engine.side < 0);
+      else assert.equal(s.yaw, 0);
+      const colors = engine.skin.attributes.color.array;
+      assert.notDeepEqual(colors, engine.intact.attributes.color.array);
+      return [colors.slice(), s.yaw, s.vel.length()];
+    }
+    assert.deepEqual(run(), run());
+    s.trigger("Total engine failure");
+    assert.equal(s.runningEngines, 0);
+    const yaw = s.yaw;
+    advance(s, 10);
+    assert.equal(s.yaw, yaw);
+    if (s.p.n > 1) {
+      s.reset();
+      s.throttle = 1;
+      s.trigger("Engine failure");
+      assert(s.failed.has(engine));
+      assert.notEqual(s.target("Compressor surge"), engine);
+    }
+    s.dispose();
+  }
+});
+
 test("new emergencies require the right flight phase and working components", () => {
   const s = new FlightSim(fleet[0], 0, airport);
   assert(
