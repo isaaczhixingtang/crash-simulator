@@ -239,6 +239,12 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
     loose: boolean;
     heat: number;
     rotor?: T.Mesh;
+    outerTire?: {
+      center: T.Vector3;
+      radius: number;
+      start: number;
+      end: number;
+    };
   }[];
   let group = new T.Group();
   function finish(
@@ -1672,6 +1678,7 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
       "steel",
     );
     const bogies = s && [3, 15].includes(id) ? 3 : s && l > 45 ? 2 : 1;
+    let outerTire: (typeof parts)[number]["outerTire"];
     const tires = small ? [0] : [-1, 1];
     for (let j = 0; j < bogies; j++) {
       const wz = z + 0.58 * r * j;
@@ -1690,7 +1697,7 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
           color: number,
           finish: Finish,
         ) => {
-          put(
+          const mesh = put(
             new T.LatheGeometry(
               profile.map(
                 ([radial, axial]) =>
@@ -1703,7 +1710,23 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
             axleY,
             wz,
             finish,
-          ).rotation.z = -Math.PI / 2;
+          );
+          mesh.rotation.z = -Math.PI / 2;
+          if (s && !j && (small || b === s) && finish === "rubber") {
+            // batch() concatenates the gear meshes in construction order.
+            let start = 0;
+            for (const child of group.children) {
+              if (child === mesh) break;
+              if (child instanceof T.Mesh)
+                start += child.geometry.attributes.position.count;
+            }
+            outerTire = {
+              center: mesh.position.clone(),
+              radius: wheel,
+              start,
+              end: start + mesh.geometry.attributes.position.count,
+            };
+          }
         };
         rim(
           [
@@ -1745,7 +1768,11 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
         );
       }
     }
-    finish("gear", s ? 0 : 2, s);
+    const gear = parts[finish("gear", s ? 0 : 2, s)];
+    if (outerTire) {
+      outerTire.center.sub(gear.home);
+      gear.outerTire = outerTire;
+    }
   }
   return parts;
 }
