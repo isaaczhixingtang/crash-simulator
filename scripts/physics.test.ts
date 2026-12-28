@@ -1972,6 +1972,25 @@ test("roof scrapes shed skin, retain support through overlap and split on a deep
   }
 });
 
+test("aft breakup trims only decks that cross the joint and keeps walkers aboard", () => {
+  for (const plane of fleet) {
+    const deck = layout(plane);
+    const walker = new Walker(deck);
+    const back = deck.back;
+    walker.z = back - 0.16;
+    const joint = ((deck.station + 0.14) * plane.l) / deck.scale;
+    assert.equal(walker.breachAft(plane), joint < back, plane.name);
+    assert.equal(deck.back, Math.min(joint, back));
+    assert.equal(walker.breachAft(plane), false);
+    if (deck.breached) {
+      assert(walker.allowed(walker.x, walker.z), plane.name);
+      assert(!walker.allowed(0, joint));
+      assert(deck.rows.every((r) => r.z + r.d / 2 < joint));
+    }
+    assert.equal(layout(plane).back, back);
+  }
+});
+
 test("each interior has a reachable seat, continuous aisle and bounded movement", () => {
   for (const plane of fleet) {
     const deck = layout(plane);

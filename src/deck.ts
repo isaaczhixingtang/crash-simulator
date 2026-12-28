@@ -190,6 +190,57 @@ function fascia(p: Plane, d: Deck) {
   return texture;
 }
 
+// Fold the scorched lining inward, leaving a narrow exposed metal edge.
+// A local seed keeps the tear identical across camera and occupant rebuilds.
+function tornLining({ half, back }: Deck) {
+  const vertices: number[] = [],
+    colors: number[] = [],
+    indices: number[] = [];
+  let seed = 71;
+  const random = () => (seed = Math.imul(seed, 16807) >>> 0) / 4294967296;
+  function strip(x: number, y: number, dx: number, dy: number) {
+    const length = Math.hypot(dx, dy);
+    const count = Math.ceil(length / 0.15);
+    for (let i = 0; i <= count; i++) {
+      const base = vertices.length / 3;
+      function point(inset: number, depth: number, color: number) {
+        vertices.push(
+          x + (dx * i) / count - (dy * inset) / length,
+          y + (dy * i) / count + (dx * inset) / length,
+          back - depth,
+        );
+        colors.push(...new T.Color(color).toArray());
+      }
+      const fold = 0.08 + random() ** 2 * 0.37;
+      const depth = random() * 0.54 - 0.26;
+      point(0.046, 0.36 + random() * 0.72, 0x695546);
+      point(0.06, 0.22, 0x201d1c);
+      point(fold, depth, random() < 0.5 ? 0x443e39 : 0x282729);
+      point(fold + 0.025, depth + 0.012, 0xb4b9b8);
+      if (i)
+        for (let j = base; j < base + 3; j++)
+          indices.push(j - 4, j, j + 1, j - 4, j + 1, j - 3);
+    }
+  }
+  strip(-half, 0, 2 * half, 0);
+  strip(half, 0, 0, 2);
+  strip(half, 2, -2 * half, 0);
+  strip(-half, 2, 0, -2);
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
+  geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return new T.Mesh(
+    geometry,
+    new T.MeshStandardMaterial({
+      vertexColors: true,
+      side: T.DoubleSide,
+      flatShading: true,
+    }),
+  );
+}
+
 export function buildDeck(
   p: Plane,
   d: Deck,
@@ -601,7 +652,26 @@ export function buildDeck(
         );
   }
   const lining = cargo ? 0x747c78 : 0xc6c6bb;
-  box(0, roof / 2, back, half * 2, roof, 0.07, lining);
+  if (d.breached) {
+    deck.add(tornLining(d));
+    // Loose wiring trails from the broken overhead light channels.
+    for (const side of [-1, 1]) {
+      const x = side * half * 0.56;
+      const drop = side === 1 ? 0.72 : 0.49;
+      const cable = new T.CatmullRomCurve3([
+        new T.Vector3(x, 2, back - 0.65),
+        new T.Vector3(x, 1.87, back - 0.46),
+        new T.Vector3(x - side * 0.16, 2 - drop, back - 0.23),
+        new T.Vector3(x - side * 0.11, 1.9 - drop, back + 0.08),
+      ]);
+      deck.add(
+        new T.Mesh(
+          new T.TubeGeometry(cable, 16, 0.013, 6),
+          new T.MeshStandardMaterial({ color: side === 1 ? black : 0x873929 }),
+        ),
+      );
+    }
+  } else box(0, roof / 2, back, half * 2, roof, 0.07, lining);
   if (!solo && !light) {
     for (const s of [-1, 1]) {
       box((s * (half + 0.4)) / 2, 1, 1.55, half - 0.4, 2, 0.09, lining);

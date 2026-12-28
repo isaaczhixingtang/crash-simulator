@@ -93,6 +93,7 @@ export function layout(p: Plane) {
       }
     }
   return {
+    breached: false,
     floor:
       (p.id === 2 ? 1.04 : solo ? 0.84 : light ? 0.48 : 0.61) * p.r -
       1.18 * scale,
@@ -124,6 +125,18 @@ export class Walker {
     this.z = deck.solo ? 0 : deck.light ? 0.37 : 0.78;
   }
   readonly deck: Deck;
+  breachAft(p: Plane) {
+    const d = this.deck;
+    // Convert the joint between hull sections 0 and 3 to deck coordinates.
+    const joint = ((d.station + 0.14) * p.l) / d.scale;
+    if (joint >= d.back) return false;
+    d.breached = true;
+    d.back = joint;
+    d.rows = d.rows.filter((r) => r.z + r.d / 2 < joint - 0.4);
+    // A walker in the lost section needs a clear spot on the remaining floor.
+    this.z = Math.min(this.z, joint - 0.2);
+    return true;
+  }
   get near() {
     return Math.hypot(this.x + this.deck.seat, this.z) < 1.18;
   }

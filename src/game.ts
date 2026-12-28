@@ -65,6 +65,14 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
   const direction = new T.Vector3();
   let detached = false;
   let followWreck = false;
+  function applyCargoDamage(view: Walker) {
+    return (
+      !mission(sim.map) &&
+      sim.parts[3].loose &&
+      sim.active("Cargo explosion") &&
+      view.breachAft(sim.p)
+    );
+  }
   function damagedDeck() {
     return (
       sim.controlsLost ||
@@ -268,6 +276,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
           game.mouse = game.gearCamera = false;
           game.view = new Walker(layout(sim.p));
           if (!sim.player) {
+            applyCargoDamage(game.view);
             interior = buildDeck(
               sim.p,
               game.view.deck,
@@ -802,8 +811,12 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       );
       camera.lookAt(center);
     } else if (game.view && interior) {
+      const breached = applyCargoDamage(game.view);
       const { deck, x, z, yaw: look, pitch } = game.view;
-      if (!c && interior.userData.missing !== (sim.cabin?.missing.size ?? 0)) {
+      if (
+        breached ||
+        (!c && interior.userData.missing !== (sim.cabin?.missing.size ?? 0))
+      ) {
         scene.remove(interior);
         dispose(interior);
         interior = buildDeck(sim.p, deck, sim.cabin?.missing);
