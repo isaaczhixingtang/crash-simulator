@@ -1,4 +1,5 @@
 import { extent, segments, terrainHeight } from "./terrain";
+import { oceanSurface, seabed } from "./water";
 import { ControlTower } from "./control-tower";
 import { VillageHouse } from "./village";
 import { traffic } from "./traffic";
@@ -108,6 +109,25 @@ export function world(i: number) {
   }
   terrain.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
   terrain.computeVertexNormals();
+  // The terrain grid still defines the shoreline. Open cells use a separate
+  // seabed so the translucent surface cannot occlude submerged wreckage.
+  const ocean = i === 3 ? oceanSurface(2 * extent) : undefined;
+  if (ocean) {
+    const indices = terrain.index!;
+    const dry = [];
+    for (let j = 0; j < indices.count; j += 3) {
+      const u = indices.getX(j), v = indices.getX(j + 1), w = indices.getX(j + 2);
+      if (a.getY(u) || a.getY(v) || a.getY(w)) dry.push(u, v, w);
+    }
+    terrain.setIndex(dry);
+    const bed = new T.Mesh(
+      new T.PlaneGeometry(2 * extent, 2 * extent).rotateX(-Math.PI / 2),
+      new T.MeshLambertMaterial({ color: 0x467f7e }),
+    );
+    bed.position.y = seabed;
+    bed.receiveShadow = true;
+    root.add(bed, ocean);
+  }
   const land = new T.Mesh(
     terrain,
     new T.MeshStandardMaterial({ vertexColors: true, flatShading: true }),
@@ -284,22 +304,11 @@ export function world(i: number) {
         broken: false,
       });
     }
-    if (i === 3)
-      for (let j = 0; j < 4500; j++)
-        box(
-          0x74d4df,
-          rand() * 2100 - 1050,
-          0.08,
-          rand() * 3400 - 2200,
-          rand() * 8,
-          0.07,
-          0.39,
-        );
   }
   const mesh = batch(fixed);
   mesh.castShadow = false;
   root.add(mesh);
-  return { root, objects, houses, towers, updateTraffic };
+  return { root, objects, houses, towers, updateTraffic, ocean };
 }
 export function sky(scene: T.Scene) {
   scene.background = new T.Color(0xb7d4e9);

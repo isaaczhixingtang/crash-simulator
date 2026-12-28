@@ -116,6 +116,10 @@ export class Cabin {
       });
     });
   }
+  expose(part: Part) {
+    if (!this.groups.has(part) && this.people.some((h) => h.part === part))
+      this.rebuild(part);
+  }
   // Only expose the attached rows when there is an opening in their shell.
   private rebuild(part: Part) {
     const old = this.groups.get(part);

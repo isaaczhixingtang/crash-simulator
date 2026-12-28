@@ -43,6 +43,8 @@ function shardGeometry() {
 export class Fragments {
   private orientation = new T.Quaternion();
   private transform = new T.Matrix4();
+  private drawn = 0;
+  private settling: number[] = [];
   mesh = new T.InstancedMesh(
     shardGeometry(),
     new T.MeshLambertMaterial({ flatShading: true }),
@@ -58,12 +60,18 @@ export class Fragments {
   }[] = [];
   constructor() {
     this.mesh.count = 0;
+    // Compile the colored instance shader while the aircraft is still intact.
+    this.mesh.setColorAt(0, new T.Color());
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = true;
     this.mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
   }
   clear() {
-    this.pieces.length = this.mesh.count = 0;
+    this.pieces.length =
+      this.mesh.count =
+      this.drawn =
+      this.settling.length =
+        0;
   }
   scatter(
     mesh: T.Mesh,
@@ -138,7 +146,8 @@ export class Fragments {
     this.mesh.instanceColor!.needsUpdate = true;
   }
   step(map: number, dt: number) {
-    for (const piece of this.pieces) {
+    for (let i = 0; i < this.pieces.length; i++) {
+      const piece = this.pieces[i];
       if (piece.asleep) continue;
       const { pos, vel, spin, rotation, size } = piece;
       vel.y -= 9.81 * dt;
@@ -161,7 +170,10 @@ export class Fragments {
       if (correction <= 0) continue;
       if (map === 3 && floor === 0) {
         vel.multiplyScalar(0.93);
-        if (pos.y < -size.x * 2) piece.asleep = true;
+        if (pos.y < -size.x * 2) {
+          piece.asleep = true;
+          this.settling.push(i);
+        }
         continue;
       }
       pos.y += correction;
@@ -180,23 +192,46 @@ export class Fragments {
         vel.setScalar(0);
         spin.setScalar(0);
         piece.asleep = true;
+        this.settling.push(i);
       }
     }
   }
   draw() {
     const count = (this.mesh.count = this.pieces.length);
     if (!count) return;
-    this.pieces.forEach(({ pos, rotation, size }, i) => {
+    const matrices = this.mesh.instanceMatrix;
+    matrices.clearUpdateRanges();
+    const write = (i: number) => {
+      const { pos, rotation, size } = this.pieces[i];
       this.transform.compose(
         pos,
         this.orientation.setFromEuler(rotation),
         size,
       );
       this.mesh.setMatrixAt(i, this.transform);
-    });
-    const matrices = this.mesh.instanceMatrix;
-    matrices.clearUpdateRanges();
-    matrices.addUpdateRange(0, count * matrices.itemSize);
-    matrices.needsUpdate = true;
+    };
+    let first = count,
+      last = -1;
+    for (let i = 0; i < count; i++) {
+      if (i < this.drawn && this.pieces[i].asleep) continue;
+      write(i);
+      first = Math.min(first, i);
+      last = i;
+    }
+    for (const i of this.settling) {
+      if (i >= this.drawn) continue;
+      write(i);
+      first = Math.min(first, i);
+      last = Math.max(last, i);
+    }
+    this.settling.length = 0;
+    this.drawn = count;
+    if (last >= first) {
+      matrices.addUpdateRange(
+        first * matrices.itemSize,
+        (last - first + 1) * matrices.itemSize,
+      );
+      matrices.needsUpdate = true;
+    }
   }
 }
