@@ -203,7 +203,7 @@ if (process.argv.includes("--damage")) {
       );
       assert.equal(await page.locator(".status").textContent(), "");
       await page.keyboard.press("g");
-      await page.keyboard.press("f");
+      await page.keyboard.press("h");
       await key("b", true);
       await run(2);
       await page.waitForTimeout(120);
