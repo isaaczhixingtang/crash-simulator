@@ -192,7 +192,7 @@ function fascia(p: Plane, d: Deck) {
 
 // Fold the scorched lining inward, leaving a narrow exposed metal edge.
 // A local seed keeps the tear identical across camera and occupant rebuilds.
-function tornLining({ half, back }: Deck) {
+function tornLining({ half, back }: Pick<Deck, "half" | "back">) {
   const vertices: number[] = [],
     colors: number[] = [],
     indices: number[] = [];
@@ -249,18 +249,7 @@ export function buildDeck(
   const root = new T.Group(),
     deck = new T.Group();
   root.add(deck);
-  const {
-    width: w,
-    half,
-    solo,
-    light,
-    back,
-    cloth,
-    panel,
-    seat,
-    scale,
-    cargo,
-  } = d;
+  const { width: w, solo, light, back, cloth, panel, seat, scale, cargo } = d;
   deck.scale.setScalar(scale);
   deck.position.set(0, d.floor, -d.station * p.l);
   const black = 0x171c21,
@@ -272,6 +261,7 @@ export function buildDeck(
   const boxes: Instance[] = [],
     pads: Instance[] = [],
     knobs: Instance[] = [];
+  let elevation = 0;
   function box(
     x: number,
     y: number,
@@ -285,7 +275,7 @@ export function buildDeck(
     rz = 0,
     list = boxes,
   ) {
-    dummy.position.set(x, y, z);
+    dummy.position.set(x, y + elevation, z);
     dummy.rotation.set(rx, ry, rz);
     dummy.scale.set(a, b, h);
     dummy.updateMatrix();
@@ -652,59 +642,142 @@ export function buildDeck(
         );
   }
   const lining = cargo ? 0x747c78 : 0xc6c6bb;
-  if (d.breached) {
-    deck.add(tornLining(d));
-    // Loose wiring trails from the broken overhead light channels.
-    for (const side of [-1, 1]) {
-      const x = side * half * 0.56;
-      const drop = side === 1 ? 0.72 : 0.49;
-      const cable = new T.CatmullRomCurve3([
-        new T.Vector3(x, 2, back - 0.65),
-        new T.Vector3(x, 1.87, back - 0.46),
-        new T.Vector3(x - side * 0.16, 2 - drop, back - 0.23),
-        new T.Vector3(x - side * 0.11, 1.9 - drop, back + 0.08),
-      ]);
-      deck.add(
-        new T.Mesh(
-          new T.TubeGeometry(cable, 16, 0.013, 6),
-          new T.MeshStandardMaterial({ color: side === 1 ? black : 0x873929 }),
-        ),
+  const stairs = d.stairs;
+  if (stairs) {
+    const { start, run, rise, half } = stairs;
+    const count = 14,
+      tread = run / count,
+      step = rise / count;
+    const top = Math.max(0, rise),
+      bottom = Math.min(0, rise);
+    const highZ = rise > 0 ? start + run : start;
+    const lowZ = rise > 0 ? start : start + run;
+    const mid = start + run / 2;
+    for (let i = 0; i < count; i++) {
+      const z = start + (i + 0.5) * tread,
+        y = (i + 0.5) * step;
+      box(0, y - 0.05, z, 2 * half, 0.18, tread, 0x394859);
+      box(
+        0,
+        y + 0.043,
+        z - Math.sign(rise) * (tread / 2 - 0.025),
+        2 * half,
+        0.009,
+        0.045,
+        0xf9d08a,
       );
     }
-  } else box(0, roof / 2, back, half * 2, roof, 0.07, lining);
-  if (!solo && !light) {
-    for (const s of [-1, 1]) {
-      box((s * (half + 0.4)) / 2, 1, 1.55, half - 0.4, 2, 0.09, lining);
-      box(s * 0.4, 1, 1.55, 0.04, 2, 0.13, metal);
+    box(0, bottom + 1, highZ, 2 * half, 2, 0.06, lining);
+    box(0, top + 0.5, lowZ, 2 * half, 1, 0.05, trim);
+    box(0, top + 1, lowZ, 2 * half, 0.06, 0.07, 0x70452f);
+    for (const side of [-1, 1]) {
+      const x = side * half;
+      box(x, bottom + 1.08, mid, 0.06, 2.16, run, lining);
+      for (let i = 0; i <= count; i += 2)
+        box(x, top + 0.5, start + i * tread, 0.045, 1, 0.045, metal);
+      box(x, top + 1, mid, 0.07, 0.06, run, 0x70452f);
+      box(x, top + 0.48, mid, 0.025, 0.04, run, metal);
+      for (const h of [0.2, 0.93])
+        box(
+          x - side * 0.07,
+          rise / 2 + h,
+          mid,
+          0.055,
+          0.055,
+          Math.hypot(rise, run),
+          h > 0.5 ? 0x70452f : metal,
+          -Math.atan2(rise, run),
+        );
     }
-    const length = back - 1.55,
-      mid = 1.55 + length / 2;
-    box(0, 0, mid, half * 2, 0.08, length, 0x353b45);
-    box(0, 2.04, mid, half * 2, 0.09, length, lining);
-    for (const s of [-1, 1]) {
-      box(s * half, 0.5, mid, 0.08, 1, length, lining);
-      box(s * half, 1.77, mid, 0.08, 0.6, length, lining);
-      if (!cargo) pad(s * (half - 0.195), 1.839, mid, 0.41, 0.35, length, trim);
-      box(s * half * 0.56, 1.98, mid, 0.085, 0.03, length, 0xfff0c2);
-      const bays = Math.ceil(length / 0.8),
-        bay = length / bays;
-      for (let i = 0; i < bays; i++) {
-        const z = 1.55 + bay * (i + 0.5);
-        box(s * half, 1.235, z, 0.08, 0.51, cargo ? bay : bay - 0.31, lining);
-        if (cargo) box(s * (half - 0.05), 1, z, 0.09, 2, 0.054, 0x343b40);
-        else box(s * (half - 0.2), 1.665, z, 0.28, 0.009, 0.02, metal);
+  }
+  for (const cabin of [d, d.other]) {
+    if (!cabin) continue;
+    const { half, back } = cabin;
+    elevation = (cabin.floor - d.floor) / scale;
+    if (cabin === d.other) index = d.otherIndex;
+    if (cabin.breached) {
+      const tear = tornLining(cabin);
+      tear.position.y = elevation;
+      deck.add(tear);
+      // Loose wiring trails from the broken overhead light channels.
+      for (const side of [-1, 1]) {
+        const x = side * half * 0.56;
+        const drop = side === 1 ? 0.72 : 0.49;
+        const cable = new T.CatmullRomCurve3([
+          new T.Vector3(x, elevation + 2, back - 0.65),
+          new T.Vector3(x, elevation + 1.87, back - 0.46),
+          new T.Vector3(x - side * 0.16, elevation + 2 - drop, back - 0.23),
+          new T.Vector3(x - side * 0.11, elevation + 1.9 - drop, back + 0.08),
+        ]);
+        deck.add(
+          new T.Mesh(
+            new T.TubeGeometry(cable, 16, 0.013, 6),
+            new T.MeshStandardMaterial({
+              color: side === 1 ? black : 0x873929,
+            }),
+          ),
+        );
       }
-    }
-    for (const r of d.rows) {
-      if (!cargo) seatAt(r.x, r.z, r.w);
-      else {
-        box(r.x, 0.105, r.z, r.w, 0.13, r.d, metal);
-        pad(r.x, 0.774, r.z, r.w, 1.23, r.d, 0x907854);
-        for (const f of [-0.32, 0, 0.32])
-          box(r.x + r.w * f, 0.77, r.z, 0.046, 1.265, r.d + 0.008, 0xb5924b);
+    } else
+      box(0, roof / 2, back, half * 2, d.other ? 2.12 : roof, 0.07, lining);
+    if (!solo && !light) {
+      if (cabin === d.other) box(0, 1, 1.55, half * 2, 2.1, 0.09, lining);
+      else
+        for (const s of [-1, 1]) {
+          box((s * (half + 0.4)) / 2, 1, 1.55, half - 0.4, 2, 0.09, lining);
+          box(s * 0.4, 1, 1.55, 0.04, 2, 0.13, metal);
+        }
+      const length = back - 1.55,
+        mid = 1.55 + length / 2;
+      const upper =
+        stairs && (stairs.rise > 0 ? cabin === d.other : cabin === d);
+      for (const y of [0, 2.04]) {
+        const color = y ? lining : 0x353b45;
+        if (!stairs || !!upper !== (y === 0)) {
+          box(0, y, mid, half * 2, 0.08, length, color);
+          continue;
+        }
+        const { start, run, half: edge } = stairs;
+        const end = start + run;
+        box(0, y, (1.55 + start) / 2, half * 2, 0.08, start - 1.55, color);
+        box(0, y, (back + end) / 2, half * 2, 0.08, back - end, color);
+        for (const side of [-1, 1])
+          box(
+            (side * (half + edge)) / 2,
+            y,
+            start + run / 2,
+            half - edge,
+            0.08,
+            run,
+            color,
+          );
       }
-    }
-  } else for (const r of d.rows) seatAt(r.x, r.z, r.w);
+      for (const s of [-1, 1]) {
+        box(s * half, 0.5, mid, 0.08, 1, length, lining);
+        box(s * half, 1.77, mid, 0.08, 0.6, length, lining);
+        if (!cargo)
+          pad(s * (half - 0.195), 1.839, mid, 0.41, 0.35, length, trim);
+        box(s * half * 0.56, 1.98, mid, 0.085, 0.03, length, 0xfff0c2);
+        const bays = Math.ceil(length / 0.8),
+          bay = length / bays;
+        for (let i = 0; i < bays; i++) {
+          const z = 1.55 + bay * (i + 0.5);
+          box(s * half, 1.235, z, 0.08, 0.51, cargo ? bay : bay - 0.31, lining);
+          if (cargo) box(s * (half - 0.05), 1, z, 0.09, 2, 0.054, 0x343b40);
+          else box(s * (half - 0.2), 1.665, z, 0.28, 0.009, 0.02, metal);
+        }
+      }
+      for (const r of cabin.rows) {
+        if (!cargo) seatAt(r.x, r.z, r.w);
+        else {
+          box(r.x, 0.105, r.z, r.w, 0.13, r.d, metal);
+          pad(r.x, 0.774, r.z, r.w, 1.23, r.d, 0x907854);
+          for (const f of [-0.32, 0, 0.32])
+            box(r.x + r.w * f, 0.77, r.z, 0.046, 1.265, r.d + 0.008, 0xb5924b);
+        }
+      }
+    } else for (const r of cabin.rows) seatAt(r.x, r.z, r.w);
+  }
   function add(list: Instance[], geometry: T.BufferGeometry) {
     const pixels = new Uint8Array(128 * 128 * 4);
     for (let i = 0; i < pixels.length; i += 4) {
@@ -735,18 +808,45 @@ export function buildDeck(
   const seats = stations(d);
   // Keep the camera clear of the captain's face and cull distant row groups.
   for (let start = 0; start < seats.length;) {
-    const end = start === 0 ? 1 : start + 24;
-    const shapes = seats.slice(start, end).flatMap(({ x, z, w, pilot }, i) => {
-      if (missing.has(start + i)) return [];
-      const offset = new T.Matrix4().makeTranslation(x, 0.6, z);
-      return figure(start + i, pilot, w).map((shape) => ({
-        ...shape,
-        matrix: shape.matrix.premultiply(offset),
-      }));
-    });
+    const end =
+      start === 0
+        ? 1
+        : start < 2
+          ? 2
+          : Math.min(
+              start + 24,
+              start < d.otherIndex ? d.otherIndex : seats.length,
+            );
+    const center = seats[start].z;
+    const shapes = seats
+      .slice(start, end)
+      .flatMap(({ x, z, w, pilot, id, elevation }) => {
+        if (missing.has(id)) return [];
+        const offset = new T.Matrix4().makeTranslation(
+          x,
+          0.6 + elevation,
+          z - center,
+        );
+        return figure(id, pilot, w).map((shape) => ({
+          ...shape,
+          matrix: shape.matrix.premultiply(offset),
+        }));
+      });
     if (shapes.length) {
-      if (start) deck.add(crowd(shapes, true));
-      else {
+      if (start) {
+        const rows = new T.LOD();
+        rows.position.z = center;
+        rows.addLevel(crowd(shapes, true), 0);
+        rows.addLevel(
+          crowd(
+            shapes.filter((s) => s.surface || s.bone === 0),
+            false,
+          ),
+          8,
+          0.1,
+        );
+        deck.add(rows);
+      } else {
         // Keep arms and legs visible when looking down from the pilot seat.
         deck.add(
           crowd(

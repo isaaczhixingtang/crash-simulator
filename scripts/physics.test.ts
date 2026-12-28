@@ -1972,6 +1972,40 @@ test("roof scrapes shed skin, retain support through overlap and split on a deep
   }
 });
 
+test("both stairways support round trips and block crossing the rails", () => {
+  for (const plane of fleet) {
+    const deck = layout(plane);
+    if (![2, 3].includes(plane.id)) {
+      assert(!deck.other && !deck.stairs);
+      continue;
+    }
+    const stairs = deck.stairs!;
+    const walker = new Walker(deck);
+    walker.z = stairs.start - 0.5;
+    for (const key of ["s", "w"]) {
+      const z = walker.z;
+      for (let i = 0; i < 253; i++) {
+        const before = walker.elevation;
+        walker.step(new Set([key]), dt);
+        assert(Math.abs(walker.elevation - before) < 0.012);
+        if (i === 120) {
+          walker.step(new Set(["d"]), 0.8);
+          assert(walker.x > 0.3 && walker.x < stairs.half - 0.15);
+          walker.x = 0;
+        }
+      }
+      assert(Math.abs(walker.z - z) > stairs.run + 0.9);
+      assert.equal(walker.progress, key === "s" ? 1 : 0);
+      if (key === "s") {
+        assert(!walker.near);
+        assert(walker.breachAft(plane));
+        assert(deck.other!.breached && deck.stairs);
+        for (const row of deck.other!.rows) assert(!walker.allowed(row.x, row.z));
+      }
+    }
+  }
+});
+
 test("aft breakup trims only decks that cross the joint and keeps walkers aboard", () => {
   for (const plane of fleet) {
     const deck = layout(plane);
@@ -1979,7 +2013,8 @@ test("aft breakup trims only decks that cross the joint and keeps walkers aboard
     const back = deck.back;
     walker.z = back - 0.16;
     const joint = ((deck.station + 0.14) * plane.l) / deck.scale;
-    assert.equal(walker.breachAft(plane), joint < back, plane.name);
+    const longest = Math.max(back, deck.other?.back ?? 0);
+    assert.equal(walker.breachAft(plane), joint < longest, plane.name);
     assert.equal(deck.back, Math.min(joint, back));
     assert.equal(walker.breachAft(plane), false);
     if (deck.breached) {
@@ -2014,6 +2049,11 @@ test("each interior has a reachable seat, continuous aisle and bounded movement"
     const target = aisle.x - aisle.w / 2 - 0.31;
     const left = new Set(["a"]);
     for (let i = 0; i < 120 && walker.x > target; i++) walker.step(left, dt);
+    if (plane.id === 2) {
+      // The upper aisle opens into the stair landing. Walk around the guard.
+      for (let i = 0; i < 400 && walker.z < 9.3; i++) walker.step(aft, dt);
+      for (let i = 0; i < 55; i++) walker.step(left, dt);
+    }
     for (let i = 0; i < 4000; i++) walker.step(aft, dt);
     assert(walker.z > deck.back - 0.2 && !walker.near, plane.name);
   }
@@ -2048,7 +2088,7 @@ test("crew-only and passenger layouts keep every seat secured on a normal landin
       const cabin = s.cabin!;
       assert.equal(
         cabin.people.length,
-        (deck.solo ? 1 : 2) + (deck.cargo ? 0 : deck.rows.length),
+        (deck.solo ? 1 : 2) + (deck.cargo ? 0 : deck.rows.length + (deck.other?.rows.length ?? 0)),
       );
       if (deck.solo || deck.cargo) assert(cabin.people.every((h) => h.pilot));
       s.gear = true;

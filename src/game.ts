@@ -835,7 +835,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
         : 1.18;
       camera.position.set(
         game.walking ? x : -deck.seat,
-        eye,
+        eye + game.view.elevation,
         game.walking ? z : 0,
       );
       interior.children[0].localToWorld(camera.position);

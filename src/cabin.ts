@@ -2,7 +2,7 @@ import * as T from "three";
 import { V, type model, type Plane } from "./fleet";
 import { dispose } from "./dispose";
 import { layout } from "./interior";
-import { crowd, figure, stations, type Shape } from "./occupants";
+import { batches, figure, stations, type Shape } from "./occupants";
 import { Ragdoll } from "./ragdoll";
 type Part = ReturnType<typeof model>[number];
 type Person = {
@@ -55,8 +55,7 @@ function seats(h: Person, cloth: number) {
   return pieces;
 }
 
-function batch(shapes: Shape[], chair: boolean) {
-  if (!chair) return crowd(shapes, false);
+function chairMesh(shapes: Shape[]) {
   const mesh = new T.InstancedMesh(
     new T.BoxGeometry(),
     new T.MeshStandardMaterial(),
@@ -88,7 +87,7 @@ export class Cabin {
     this.scale = d.scale;
     this.cloth = d.cloth;
     this.root.add(this.attached);
-    stations(d).forEach(({ x, z, pilot, w }, id) => {
+    stations(d).forEach(({ x, z, pilot, w, id, elevation }) => {
       const along = (z * d.scale) / p.l - d.station;
       const part =
         parts[along < -0.32 ? 1 : along < -0.13 ? 2 : along < 0.14 ? 0 : 3];
@@ -97,7 +96,11 @@ export class Cabin {
       const y = d.floor + 0.6 * d.scale;
       const seat = new V(
         x * d.scale,
-        z === 0 ? y : Math.min(y, 0.44 * p.r - 0.82 * d.scale),
+        d.other
+          ? (elevation + (p.id === 2 ? 0.78 : -1.38)) * d.scale
+          : z === 0
+            ? y
+            : Math.min(y, 0.44 * p.r - 0.82 * d.scale),
         along * p.l,
       ).sub(part.home);
       this.people.push({
@@ -136,7 +139,9 @@ export class Cabin {
           for (const shape of pieces) shape.matrix.premultiply(transform);
           return pieces;
         });
-      if (shapes.length) group.add(batch(shapes, chair));
+      if (!shapes.length) continue;
+      if (chair) group.add(chairMesh(shapes));
+      else for (const { mesh } of batches(shapes, false)) group.add(mesh);
     }
   }
   private release(h: Person, v: T.Vector3, dt: number) {
@@ -158,10 +163,13 @@ export class Cabin {
       const shapes = chair
         ? seats(h, this.cloth)
         : figure(h.id, h.pilot, h.width, true);
-      const mesh = batch(shapes, chair);
-      mesh.frustumCulled = false;
-      this.loose.push({ mesh, shapes, body: h.body, chair });
-      this.root.add(mesh);
+      for (const { mesh, shapes: parts } of chair
+        ? [{ mesh: chairMesh(shapes), shapes }]
+        : batches(shapes, true)) {
+        mesh.frustumCulled = false;
+        this.loose.push({ mesh, shapes: parts, body: h.body, chair });
+        this.root.add(mesh);
+      }
     }
   }
   // Station zero is the captain. A breakup or puncture may already have
