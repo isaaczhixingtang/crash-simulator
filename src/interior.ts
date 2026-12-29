@@ -150,7 +150,21 @@ export function layout(p: Plane) {
   return { ...primary, other, stairs, otherIndex: primary.rows.length + 2 };
 }
 export type Deck = ReturnType<typeof layout>;
+// Fuselage section indices in the aircraft model, ordered from nose to tail.
+export function cabinSection(along: number) {
+  return along < -0.32 ? 1 : along < -0.13 ? 2 : along < 0.14 ? 0 : 3;
+}
+
 export class Walker {
+  front = -Infinity;
+  section(p: Plane) {
+    return cabinSection((this.z * this.deck.scale) / p.l - this.deck.station);
+  }
+  breachFront(p: Plane, forwardHullLost: boolean) {
+    const joint = forwardHullLost ? -0.13 : -0.32;
+    this.front = ((this.deck.station + joint) * p.l) / this.deck.scale;
+    this.z = Math.max(this.z, this.front + 0.04);
+  }
   x = 0;
   z = 0;
   yaw = 0;
@@ -196,6 +210,7 @@ export class Walker {
     const secondary = this.progress === 1 && other;
     const { solo, light, seat, back, width, half, rows } =
       secondary || this.deck;
+    if (z < this.front + 0.04) return false;
     if (secondary && z < 1.75) return false;
     if (stairs) {
       const end = stairs.start + stairs.run;

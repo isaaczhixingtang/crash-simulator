@@ -46,6 +46,8 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     acc = 0,
     lastUpdate = 0;
   let interior: T.Group | undefined;
+  let cabinView: Walker | undefined;
+  const cut = new T.Plane();
   function removeInterior() {
     if (!interior) return;
     blur();
@@ -67,11 +69,11 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
   const direction = new T.Vector3();
   let detached = false;
   let followWreck = false;
-  function applyCargoDamage(view: Walker) {
+  function applyAftDamage(view: Walker) {
     return (
       !mission(sim.map) &&
       sim.parts[3].loose &&
-      sim.active("Cargo explosion") &&
+      (sim.inCabin || sim.active("Cargo explosion")) &&
       view.breachAft(sim.p)
     );
   }
@@ -84,12 +86,12 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     );
   }
   function terminalCrash() {
-    return sim.parts[0].loose || sim.player?.grounded === true;
+    return sim.parts[0].loose || sim.cabinCrash || sim.player?.grounded === true;
   }
   let brushColor = "#e13b45",
     brushSize = 0.05;
   camera.rotation.order = "YXZ";
-  type Input = [string[], number, number, EmergencyAction?];
+  type Input = [string[], number, number, EmergencyAction?, number?];
   const pending: EmergencyAction[] = [];
   let history: Input[] = [],
     index = 0,
@@ -157,7 +159,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       return (
         !game.replay &&
         !terminalCrash() &&
-        (!game.walking || (!historical && sim.events.size > 0)) &&
+        (!game.walking || sim.inCabin || (!historical && sim.events.size > 0)) &&
         (!historical || !damagedDeck())
       );
     },
@@ -240,6 +242,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       calloutAudio?.stop();
       game.warning = undefined;
       leaveDeck();
+      cabinView = undefined;
       sim.reset();
       pending.length = 0;
       index = 0;
@@ -292,9 +295,10 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
         else {
           blur();
           game.mouse = game.gearCamera = false;
-          game.view = new Walker(layout(sim.p));
+          game.walking = !!cabinView;
+          game.view = cabinView ?? new Walker(layout(sim.p));
           if (!sim.player) {
-            applyCargoDamage(game.view);
+            applyAftDamage(game.view);
             interior = buildDeck(
               sim.p,
               game.view.deck,
@@ -321,7 +325,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
         return;
       }
       if (sim.player && !game.replay) return;
-      if (view && k === "e" && (!game.walking || view.near)) {
+      if (view && !sim.controlsLost && k === "e" && (!game.walking || view.near)) {
         blur();
         game.walking = !game.walking;
         game.view = new Walker(view.deck);
@@ -388,6 +392,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
   }
   function replaceAircraft(id: number, map: number, livery?: Livery | null) {
     leaveDeck();
+    cabinView = undefined;
     const env = sim.map === map ? sim.env : world(map);
     if (env !== sim.env) {
       scene.remove(sim.env.root);
@@ -696,6 +701,8 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     while (acc >= dt) {
       acc -= dt;
       if (!play || game.paused) continue;
+      const walker = game.walking ? game.view : undefined;
+      walker?.step(movement, dt);
       const input: Input = game.replay
         ? history[index++]
         : [
@@ -706,6 +713,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
             game.mouse ? mx : 0,
             game.mouse ? my : 0,
             pending.shift(),
+            walker?.section(sim.p),
           ];
       if (!input) {
         game.pause(true);
@@ -721,10 +729,13 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       keys.delete("g");
       keys.delete("h");
       const vy = sim.vel.y;
-      if (game.walking) game.view?.step(movement, dt);
       const aboard = !sim.player;
       const wasWaterWreck = sim.waterWreck;
       sim.step(...input);
+      if (sim.inCabin && !game.replay && !sim.parts[0].loose) {
+        cabinView ??= game.view;
+        cabinView?.breachFront(sim.p, sim.parts[2].loose);
+      }
       // A wing strike can leave the aircraft flyable. Wait for core breakup
       // or for the player's fall to end.
       const crashed = terminalCrash();
@@ -833,7 +844,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       );
       camera.lookAt(center);
     } else if (game.view && interior) {
-      const breached = applyCargoDamage(game.view);
+      const breached = applyAftDamage(game.view);
       const { deck, x, z, yaw: look, pitch } = game.view;
       if (
         breached ||
@@ -843,6 +854,21 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
         dispose(interior);
         interior = buildDeck(sim.p, deck, sim.cabin?.missing);
         scene.add(interior);
+      }
+      if (sim.inCabin) {
+        // Clip only the interior. The detached nose remains visible outside.
+        if (!interior.userData.cut) {
+          renderer.localClippingEnabled = true;
+          interior.traverse((mesh) => {
+            if (mesh instanceof T.Mesh) mesh.material.clippingPlanes = [cut];
+          });
+          interior.userData.cut = true;
+        }
+        const normal = direction
+          .set(0, 0, 1)
+          .applyQuaternion(sim.parts[0].mesh.quaternion);
+        const front = game.view.front * deck.scale - deck.station * sim.p.l;
+        cut.set(normal, -front - normal.dot(sim.pos));
       }
       const captain = interior.getObjectByName("captain");
       if (captain) captain.visible = game.walking && !deck.solo;

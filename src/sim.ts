@@ -157,7 +157,11 @@ export class Sim {
     this.cabin = new Cabin(this.p, this.parts);
     this.root.add(this.cabin.root);
   }
+  // The captain can still be thrown from the nose independently of a walker.
+  inCabin = false;
+  cabinCrash = false;
   get player() {
+    if (this.inCabin) return;
     return mission(this.map) ? undefined : this.cabin?.people[0].body;
   }
   get waterWreck() {
@@ -811,6 +815,8 @@ export class Sim {
       fuel: 1,
       windshearStarted: 0,
       cockpitLossAge: 0,
+      inCabin: false,
+      cabinCrash: false,
       time: 0,
       impact: 0,
       water: false,
@@ -1571,7 +1577,8 @@ export class Sim {
     for (const house of houses) collide(house, true);
     for (const tower of towers) collide(tower);
   }
-  step(keys: string[], mx = 0, my = 0, event?: EmergencyAction) {
+  step(keys: string[], mx = 0, my = 0, event?: EmergencyAction, section = 1) {
+    const hadCockpit = !this.controlsLost && !this.player;
     const flightStart =
       this.env.houses.length || this.env.towers.length
         ? this.pos.clone()
@@ -2218,10 +2225,14 @@ export class Sim {
     }
     this.updateFractures();
     for (const encounter of this.encounters) this.stepEncounter(encounter);
+    if (!c && hadCockpit && this.controlsLost && !this.parts[section].loose)
+      this.inCabin = true;
     // An isolated wing strike can set impact while the plane is still flying.
+    if (this.inCabin && coreContact && this.impact) this.cabinCrash = true;
     if (
       !c &&
       !this.ditched &&
+      !this.inCabin &&
       !this.player &&
       (this.controlsLost || this.parts[0].loose || (coreContact && this.impact))
     ) {

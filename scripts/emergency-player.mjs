@@ -132,6 +132,56 @@ try {
   assert.deepEqual(await cameraState(), { firstPerson: false, near: 0.65 });
   console.log("PASS wreck exits cabin walk mode");
 
+  await page.evaluate(() => {
+    air(240);
+    flight.key("f");
+    flight.key("e");
+    flight.view.z = 8;
+    renderFrame(100);
+    flight.emergency("Cockpit separation");
+    for (let i = 0; i < 7; i++) renderFrame(100);
+    if (
+      !flight.walking ||
+      flight.view.z !== 8 ||
+      flight.sim.player ||
+      !flight.sim.controlsLost
+    )
+      throw Error("cabin separation");
+  });
+  assert.doesNotMatch(await page.locator(".status").innerText(), /FALLING|DIED/);
+  await shot("cabin-after-separation");
+  await page.evaluate(() => {
+    flight.key("w");
+    renderFrame(100);
+    const z = flight.view.z;
+    if (z <= 8) throw Error("walking stopped");
+    flight.key("f");
+    if (flight.view) throw Error("exterior");
+    flight.key("f");
+    renderFrame(100);
+    if (!flight.walking || flight.view.z !== z) throw Error("cabin re-entry");
+    flight.key("p");
+    for (let i = 0; i < 10; i++) renderFrame(100);
+    if (!flight.replay || !flight.sim.inCabin || flight.sim.player)
+      throw Error("cabin replay");
+    flight.key("r");
+    flight.key("f");
+    if (flight.walking || flight.sim.controlsLost || flight.sim.inCabin)
+      throw Error("cabin reset");
+    air(12);
+    flight.key("f");
+    flight.key("e");
+    flight.view.z = 8;
+    flight.emergency("Cockpit separation");
+    renderFrame(100);
+    flight.sim.vel.set(0, -55, -72);
+    for (let i = 0; i < 6; i++) renderFrame(100);
+    flight.key("f");
+    if (!flight.exploring || flight.view || flight.walking)
+      throw Error("cabin crash lockout");
+  });
+  console.log("PASS cabin walk, camera toggle, replay, restart and crash lockout");
+
   const events = await page.evaluate(() => window.eventsToTest);
   for (const event of events) {
     const result = await page.evaluate((event) => {

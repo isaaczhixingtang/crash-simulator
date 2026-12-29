@@ -2281,6 +2281,34 @@ test("ground breakup separates seats, articulates limbs, settles and replays aft
   }
 });
 
+test("cockpit loss uses the walker’s section and keeps the remaining aisle walkable", () => {
+  const s = fresh();
+  try {
+    const walker = new Walker(layout(s.p));
+    const joint = ((walker.deck.station - 0.32) * s.p.l) / walker.deck.scale;
+    walker.z = joint - 0.01;
+    s.step([], 0, 0, "Cockpit separation", walker.section(s.p));
+    assert(s.player && !s.inCabin);
+    s.reset();
+    walker.z = joint + 0.01;
+    s.step([], 0, 0, "Cockpit separation", walker.section(s.p));
+    walker.breachFront(s.p, false);
+    walker.step(new Set(["w"]), 1);
+    assert(walker.z >= joint && !walker.allowed(0, joint - 0.01));
+    walker.step(new Set(["s"]), 1);
+    assert(walker.z > joint + 1);
+    advance(s, 180, ["arrowdown"]);
+    assert(s.controlsLost && s.inCabin && !s.player && s.pos.y < 90);
+    s.shatter(s.parts[1], 100, new T.Vector3(0, 1, 0), s.vel);
+    s.step([]);
+    assert(!s.player && s.inCabin);
+    s.reset();
+    assert(!s.inCabin && !s.controlsLost);
+  } finally {
+    s.dispose();
+  }
+});
+
 test("cockpit separation releases one captain who dies only on ground contact", () => {
   const s = fresh();
   try {
