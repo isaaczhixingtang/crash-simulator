@@ -708,11 +708,17 @@ function App() {
                 : g.walking
                   ? (g.canToggleFirstPerson ? "F　Exterior　　" : "") +
                     "UNATTENDED　·　WASD　Walk　　Drag　Look　　" +
-                    (g.view?.near ? "E　Sit down" : "Return to pilot seat")
+                    (s.controlsLost
+                      ? "P　Replay　　R　Restart"
+                      : g.view?.near
+                        ? "E　Sit down"
+                        : "Return to pilot seat")
                   : g.view
                     ? "F　Exterior　　E　Leave seat　　Drag　Look　　Q X　Yaw　　H　Flaps"
                     : s.impact || s.controlsLost
-                      ? (g.canToggleFirstPerson && !flight ? "F　Cockpit　　" : "") +
+                      ? (g.canToggleFirstPerson && !flight
+                          ? s.inCabin ? "F　Cabin　　" : "F　Cockpit　　"
+                          : "") +
                         "P　Replay　　Space　Slow motion　　R　Restart　　Esc　Hangar"
                       : "W S　Throttle　　 ↑ ↓　Pitch　　 ← →　Roll　　 Q E　Yaw　　 G　Gear　　 H　Flaps　　 " +
                         (g.canToggleFirstPerson ? "F　Cockpit　　 " : "") +

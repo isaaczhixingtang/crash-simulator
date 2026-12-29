@@ -1,7 +1,7 @@
 import * as T from "three";
 import { V, type model, type Plane } from "./fleet";
 import { dispose } from "./dispose";
-import { layout } from "./interior";
+import { cabinSection, layout } from "./interior";
 import { batches, figure, stations, type Shape } from "./occupants";
 import { Ragdoll } from "./ragdoll";
 type Part = ReturnType<typeof model>[number];
@@ -89,8 +89,7 @@ export class Cabin {
     this.root.add(this.attached);
     stations(d).forEach(({ x, z, pilot, w, id, elevation }) => {
       const along = (z * d.scale) / p.l - d.station;
-      const part =
-        parts[along < -0.32 ? 1 : along < -0.13 ? 2 : along < 0.14 ? 0 : 3];
+      const part = parts[cabinSection(along)];
       // The walkable set has straight walls at cockpit height. Place passenger
       // rows below that line so the window seats fit the curved exterior skin.
       const y = d.floor + 0.6 * d.scale;
