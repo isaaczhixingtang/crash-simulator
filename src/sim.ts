@@ -104,7 +104,7 @@ export class Sim {
   impact = 0;
   water = false;
   ditched = false;
-  private waterBreakup?: "unlimited" | "limited" | "spent";
+  private waterBreakup?: "unlimited" | "heavy" | "limited" | "spent";
   flooding = new Map<Part, { level: number; fill: ReturnType<typeof cabinWater> }>();
   private wetParts = new Set<Part>();
   private openWaterSections = new Set<Part>();
@@ -1033,6 +1033,7 @@ export class Sim {
     transmission = 1,
     leader?: Part,
     waterImpact = false,
+    hardDitch = waterImpact && this.waterBreakup === "heavy" && power >= 45,
   ) {
     if (q.loose) return;
     q.loose = true;
@@ -1078,13 +1079,17 @@ export class Sim {
             ? 54
             : 76;
     const parent = this.parts[q.parent];
+    // A hard strike strips wing and tail joints. Keep the forward cabin
+    // with the core when the shock reaches it indirectly below its strength.
     const connected =
       leader &&
-      stress < strength * 0.88 &&
-      ((parent.kind === "wing" && q.kind === "wing") ||
-        (parent.kind === "hull" && (q.kind === "tail" || q.kind === "nose")) ||
-        (parent.kind === "tail" &&
-          (q.kind === "fin" || q.kind === "stabilizer")));
+      (hardDitch
+        ? stress < strength && (q === this.parts[this.parts[1].parent] || q.kind === "nose")
+        : stress < strength * 0.88 &&
+          ((parent.kind === "wing" && q.kind === "wing") ||
+            (parent.kind === "hull" && (q.kind === "tail" || q.kind === "nose")) ||
+            (parent.kind === "tail" &&
+              (q.kind === "fin" || q.kind === "stabilizer"))));
     const floatingHull = waterImpact && this.parts.indexOf(q) < 5;
     if (
       !burnedThrough &&
@@ -1133,6 +1138,7 @@ export class Sim {
           transmission * 0.65,
           q.mesh.visible ? (connected ? leader : q) : undefined,
           waterImpact,
+          hardDitch,
         );
   }
   private updateFractures() {
@@ -2113,7 +2119,8 @@ export class Sim {
           Math.max(0, -this.vel.dot(normal)) +
           speed * (water ? 0.52 : q.kind === "gear" ? 0.07 : 0.27);
         if (water && this.map === 3 && this.filmFrame < 0)
-          this.waterBreakup ??= this.throttle < 0.2 ? "limited" : "unlimited";
+          this.waterBreakup ??=
+            this.throttle < 0.2 ? "limited" : this.throttle <= 0.4 ? "heavy" : "unlimited";
         if (force > 2) this.hit(q, force, water, normal);
         if (q.kind === "core") {
           coreContact = true;

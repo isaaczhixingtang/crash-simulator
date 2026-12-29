@@ -185,12 +185,14 @@ test("water impact HP loss depends on approach speed and contact force", () => {
 
 test("water breakup uses throttle at first contact through the entire ditch", (t) => {
   const sim = new FlightSim(fleet[0], 3);
-  const run = (throttle: number, speed = 120, sink = 35, altitude = 8) => {
+  const run = (throttle: number, speed = 120, sink = 35, altitude = 8, pitch = 0) => {
     sim.reset();
     sim.pos.set(0, altitude, 0);
     sim.vel.set(0, -sink, -speed);
     sim.throttle = throttle;
+    sim.pitch = pitch;
     let peak = 0;
+    let independent: string[] = [];
     let earlyContact = false;
     const core = sim.parts[0];
     for (let tick = 0; tick < 180; tick++) {
@@ -199,17 +201,24 @@ test("water breakup uses throttle at first contact through the entire ditch", (t
         earlyContact = true;
         sim.throttle = throttle < 0.2 ? 0.8 : 0;
       }
-      const attached = sim.assemblies.get(core) ?? [];
       const sections = sim.parts.filter(
-        (q) => q !== core && q.loose && q.mesh.visible && !attached.includes(q),
+        (q) => q !== core && q.loose && q.mesh.visible && !sim.carried.has(q),
       );
-      peak = Math.max(peak, sections.length + sim.fragments.pieces.length);
+      const count = sections.length + sim.fragments.pieces.length;
+      if (count > peak) {
+        peak = count;
+        independent = sections.map((q) => q.kind);
+      }
     }
     assert(sim.ditched && core.mesh.visible);
     t.diagnostic(
-      `${(throttle * 100).toFixed(1)}% throttle, ${speed} m/s forward, ${sink} m/s down, peak ${peak} pieces`,
+      `${(throttle * 100).toFixed(1)}% throttle, ${speed} m/s forward, ${sink} m/s down, pitch ${pitch} rad, peak ${peak} pieces including ${independent.length} independent sections`,
     );
-    return { peak, earlyContact };
+    return {
+      peak, earlyContact, independent,
+      noseOnCore: sim.assemblies.get(core)?.includes(sim.parts[1]) ?? false,
+      positions: sim.parts.map((q) => q.mesh.position.toArray()),
+    };
   };
   try {
     const hard = run(0.199);
@@ -218,7 +227,18 @@ test("water breakup uses throttle at first contact through the entire ditch", (t
     assert(sim.parts[0].hp < 1);
     const attached = sim.assemblies.get(sim.parts[0]) ?? [];
     assert(sim.parts.slice(1, 5).every((q) => attached.includes(q)));
-    assert(run(0.2).peak > 3);
+    const above = run(0.401);
+    for (const throttle of [0.2, 0.4]) {
+      const level = run(throttle);
+      assert(level.earlyContact && level.noseOnCore);
+      assert(level.peak > 100 && level.independent.length > above.independent.length);
+      assert(level.independent.includes("tail") && level.independent.includes("fin"));
+    }
+    const noseFirst = () => run(0.3, 120, 35, 8, -0.18);
+    const pitched = noseFirst();
+    assert(pitched.peak > 100 && pitched.independent.includes("nose"));
+    assert.deepEqual(noseFirst(), pitched);
+    assert.equal(run(0.3, 1, 5, 2).peak, 0);
     assert(run(0.7).peak > 3);
     assert.equal(run(0, 1, 5, 2).peak, 0);
   } finally {
