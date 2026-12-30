@@ -178,12 +178,14 @@ export class AirContact {
     if (loose) this.secondary++;
     const ma = mass(a),
       mb = mass(b);
-    const speed = Math.max(0, closing) + 0.12 * rel.length();
+    // Sliding contact shears skin but transfers less momentum than a normal hit.
+    const tangent = Math.sqrt(Math.max(0, rel.lengthSq() - closing ** 2));
+    const speed = Math.hypot(1.1 * Math.max(0, closing), 0.28 * tangent);
     const strength = loose ? 0.87 : 0.19;
     const impulse = n
       .clone()
       .multiplyScalar(Math.max(0, closing) * strength)
-      .addScaledVector(rel, 0.035);
+      .addScaledVector(rel, 0.035 * Math.min(1, speed / 40));
     const energy = (speed / 50) ** 2;
     const damage = (share: number) =>
       energy * (loose ? 0.55 : 1.55) * Math.sqrt(share);

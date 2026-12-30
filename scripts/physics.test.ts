@@ -2349,3 +2349,67 @@ test("a runway crash releases the player with the cockpit attached, a hard landi
     s.dispose();
   }
 });
+
+test("tree grazes, trunk failure and successive strikes reset and replay", () => {
+  const s = fresh();
+  const forest = airport.forest!;
+  function pass(x: number, y: number, z: number, ticks: number) {
+    s.reset();
+    assert.equal(forest.active.size + forest.touched.size, 0);
+    assert.equal(s.fragments.pieces.length + s.particles.length, 0);
+    s.pos.set(x, y, z);
+    s.vel.set(0, 0, -82);
+    s.throttle = 0.56;
+    advance(s, ticks);
+    return {
+      trees: [...forest.touched].map((t) => [
+        t.index,
+        t.snapped,
+        t.stripped,
+        t.age,
+      ]),
+      hp: s.parts.map((q) => q.hp),
+      debris: s.fragments.pieces.length,
+      position: s.pos.toArray(),
+    };
+  }
+  try {
+    const graze = pass(1030.217, 22, 1471.517, 90);
+    assert.equal(graze.trees.length, 1);
+    assert(!graze.trees[0][1] && graze.trees[0][2]);
+    assert(graze.hp.some((h) => h < 1) && graze.hp.every((h) => h > 0));
+    assert(!s.controlsLost && !s.impact);
+    const direct = pass(1030.217, 5, 1471.517, 36);
+    assert(direct.trees[0][1] && direct.debris > 0);
+    assert(s.parts.some((q) => q.side === 1 && q.loose));
+    assert(s.parts.every((q) => q.side === 1 || q.hp === 1));
+    const early = pass(953.296, 5, -1729.81, 36);
+    const late = pass(953.296, 5, -1729.81, 90);
+    assert(
+      late.trees.length > early.trees.length && late.debris > early.debris,
+    );
+    assert.deepEqual(pass(953.296, 5, -1729.81, 90), late);
+  } finally {
+    s.reset();
+    s.dispose();
+  }
+});
+
+test("mountain and island pines react at terrain elevation", () => {
+  for (const map of [2, 3]) {
+    const env = world(map);
+    const tree = env.objects.find((o) => o.tree && o.tree.height > 18)!.tree!;
+    const s = new FlightSim(fleet[0], map, env);
+    try {
+      s.pos.copy(tree.base).add(new T.Vector3(0, 8, 17));
+      s.vel.set(0, 0, -95);
+      for (let i = 0; i < 4; i++) s.step([]);
+      assert(tree.snapped);
+      assert(env.forest!.active.has(tree));
+      s.reset();
+      assert(!tree.snapped && !env.forest!.active.size);
+    } finally {
+      s.dispose();
+    }
+  }
+});

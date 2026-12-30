@@ -293,6 +293,7 @@ export class Sim {
       const aircraft = new Sim(plane, this.map, {
         ...this.env,
         objects: [],
+        forest: undefined,
         houses: [],
         towers: [],
       });
@@ -575,7 +576,7 @@ export class Sim {
   }
   // Local plastic fold around the strike. Keep torn triangles, paint and
   // fracture attributes, and never edit the reset geometry in place.
-  crush(q: Part, point: T.Vector3, dv: T.Vector3, damage: number) {
+  private dent(q: Part, point: T.Vector3, dv: T.Vector3, damage: number) {
     const inverse = q.mesh.quaternion.clone().invert();
     const local = point.clone().sub(q.mesh.position).applyQuaternion(inverse);
     const inward = dv.clone().normalize().applyQuaternion(inverse);
@@ -611,7 +612,19 @@ export class Sim {
       radius * 0.4,
       Math.min(95, damage * 66),
     );
-    this.emit(point, "spark", Math.min(16, Math.ceil(damage * 12)), 14);
+  }
+  crush(
+    q: Part,
+    point: T.Vector3,
+    dv: T.Vector3,
+    damage: number,
+    wood = false,
+  ) {
+    if (damage < 0.025) return;
+    this.dent(q, point, dv, damage);
+    const inverse = q.mesh.quaternion.clone().invert();
+    if (!wood)
+      this.emit(point, "spark", Math.min(16, Math.ceil(damage * 12)), 14);
     q.hp -=
       damage / (q.kind === "core" ? 2.15 : q.kind === "hull" ? 1.15 : 0.85);
     if (q.hp > 0) return;
@@ -852,6 +865,7 @@ export class Sim {
     this.scrapeLoads.clear();
     this.splitRoof = undefined;
     for (const house of this.env.houses) house.reset();
+    this.env.forest?.reset();
     for (const tower of this.env.towers) tower.reset();
     for (const o of this.env.objects) {
       o.broken = false;
@@ -915,7 +929,7 @@ export class Sim {
                     ? 0.93
                     : type === "leak"
                       ? 0.14
-                      : type === "masonry"
+                      : type === "masonry" || type === "wood"
                         ? 0.18
                         : 1),
       });
@@ -963,13 +977,17 @@ export class Sim {
             : 1) *
         Math.min(1, (1 - t) * 4);
       const mesh =
-        type === "rubble" || type === "masonry" ? this.rubble : this.fx;
+        type === "rubble" || type === "masonry" || type === "wood"
+          ? this.rubble
+          : this.fx;
       if (mesh === this.rubble) {
         obj.position.copy(pos);
         obj.rotation.set(j + t * 3, j * 7, t * 6);
         const scale =
           type === "masonry" ? size * Math.min(1, (1 - t) * 4) : size;
-        obj.scale.set(4 * scale, 2 * scale, 3 * scale);
+        if (type === "wood")
+          obj.scale.set(radius * 5, radius * 0.62, radius * 0.85);
+        else obj.scale.set(4 * scale, 2 * scale, 3 * scale);
         obj.updateMatrix();
       } else {
         // Plume billboards only read translation and uniform size.
@@ -1183,7 +1201,119 @@ export class Sim {
     member.vel.copy(leader.vel);
     member.spin.copy(leader.spin);
   }
-  hit(q: Part, power: number, wet = false, normal = up, speed = this.vel.length()) {
+  private hitTree(q: Part, o: Obstacle) {
+    const forest = this.env.forest,
+      tree = o.tree;
+    if (!forest || !tree || tree.snapped || this.vel.lengthSq() < 4) return;
+    const { base, height: h } = tree;
+    const x = q.mesh.position;
+    const span = q.kind === "wing" || q.kind === "stabilizer" ? q.size.x : 0;
+    const reach = span / 2 + q.radius + o.size.x / 2 + this.vel.length() * dt;
+    if (
+      Math.abs(x.x - base.x) > reach ||
+      Math.abs(x.z - base.z) > reach ||
+      x.y > base.y + h + reach ||
+      x.y < base.y - reach
+    )
+      return;
+    // Sweep along the last tick's travel, sampling across long wing panels.
+    const samples = Math.ceil(span / (q.radius * 1.4));
+    let foliage: T.Vector3 | undefined, stem: T.Vector3 | undefined;
+    for (let i = 0; i <= samples; i++) {
+      const point = new V(span * (i / (samples || 1) - 0.5), 0, 0)
+        .applyQuaternion(q.mesh.quaternion)
+        .add(x);
+      const dx = point.x - base.x,
+        dz = point.z - base.z;
+      const t = clamp(
+        (dx * this.vel.x + dz * this.vel.z) /
+          (this.vel.x ** 2 + this.vel.z ** 2 || 1),
+        0,
+        dt,
+      );
+      point.addScaledVector(this.vel, -t);
+      const y = (point.y - base.y) / h;
+      const distance = Math.hypot(point.x - base.x, point.z - base.z);
+      if (y < -q.radius / h || y > 1 + q.radius / h) continue;
+      const trunk =
+        y <= 0.63 + q.radius / h && distance <= 0.031 * h + q.radius;
+      const crown = forest.pine
+        ? 0.22 * h * clamp((1 - y) / 0.7, 0, 1)
+        : Math.sqrt(Math.max(0, (0.36 * h) ** 2 - ((y - 0.65) * h) ** 2));
+      if (
+        !tree.canopy &&
+        y >= 0.29 - q.radius / h &&
+        distance <= crown + q.radius
+      )
+        foliage = point;
+      if (trunk && !tree.trunk) {
+        stem = point;
+        break;
+      }
+    }
+    const contact = stem ?? foliage;
+    if (!contact) return;
+    const trunk = !!stem;
+    const speed = this.vel.length();
+    const load = speed * (trunk ? 1 : 0.48);
+    forest.strike(tree, trunk, this.vel, load);
+    if (trunk) tree.trunk = true;
+    else tree.canopy = true;
+    o.broken = tree.snapped;
+    const kick = this.vel
+      .clone()
+      .normalize()
+      .multiplyScalar(-load * (trunk ? 0.065 : 0.009));
+    this.vel.add(kick);
+    this.drift = Math.max(this.drift, trunk ? 0.65 : 0.12);
+    this.impactSpin.add(
+      contact
+        .clone()
+        .sub(this.pos)
+        .cross(kick)
+        .applyQuaternion(q.mesh.quaternion.clone().invert())
+        .multiplyScalar(4 / this.p.w ** 2)
+        .clampLength(0, 0.65),
+    );
+    const damage = trunk
+      ? (speed / 72) ** 1.45 * clamp(h / 16, 0.5, 1.35)
+      : Math.min(0.22, speed * 0.0012);
+    this.crush(q, contact, kick, damage, true);
+    this.emit(
+      contact,
+      trunk ? "wood" : "masonry",
+      trunk ? 24 : 10,
+      Math.min(24, load * 0.36),
+      trunk ? 0xd9a468 : tree.color,
+    );
+    if (trunk || tree.stripped) {
+      this.emit(contact, "wood", 6, 12, 0xb07843);
+      for (const chip of this.particles.slice(-6)) {
+        chip.v.addScaledVector(this.vel, 0.18);
+        chip.size *= 1.8;
+      }
+    }
+    if (q.loose || damage > 0.35)
+      this.fragments.scatter(
+        q.mesh,
+        this.vel,
+        kick.clone().normalize(),
+        load,
+        this.p.r,
+        () => this.rand(),
+        1,
+        undefined,
+        6,
+      );
+  }
+  hit(
+    q: Part,
+    power: number,
+    wet = false,
+    normal = up,
+    speed = this.vel.length(),
+    point?: T.Vector3,
+  ) {
     if (q.loose) return;
     const tough =
       (q.kind === "gear"
@@ -1196,14 +1326,26 @@ export class Sim {
       (1 + this.p.r * 0.05);
     const freeWater = wet && this.map === 3;
     const limited =
-      freeWater && (this.waterBreakup === "limited" || this.waterBreakup === "spent");
+      freeWater &&
+      (this.waterBreakup === "limited" || this.waterBreakup === "spent");
     if (limited && q.hp <= 0) return;
     const damage = Math.pow(power / tough, 1.45);
+    if (point && q.hp === 1 && power > 12 && !mission(this.map)) {
+      const impulse = normal
+        .clone()
+        .addScaledVector(this.vel, -(wet ? 0.45 : 0.2) / (speed || 1));
+      this.dent(q, point, impulse, Math.min(wet ? 0.42 : 0.75, damage * 0.46));
+    }
     q.hp -= freeWater ? damage * waterDamageScale(speed, power) : damage;
     q.mesh.material.color.setScalar(Math.max(0.22, q.hp));
     if (wet) {
       this.water = true;
-      this.emit(q.mesh.position, "water", 45, 45);
+      this.emit(
+        point ?? q.mesh.position,
+        "water",
+        45,
+        point ? clamp(power * 0.65, 8, 52) : 45,
+      );
     } else if (
       (q.kind === "engine" || q.kind === "wing" || power > 42) &&
       this.fuel > 0
@@ -1233,7 +1375,27 @@ export class Sim {
             3,
           );
         }
-      } else this.detach(q, power, normal, false, 1, undefined, freeWater);
+      } else {
+        this.detach(q, power, normal, false, 1, undefined, freeWater);
+        if (point && !mission(this.map)) {
+          const kick = normal
+            .clone()
+            .multiplyScalar(
+              Math.min(power, Math.max(0, -this.vel.dot(normal))) *
+                (wet ? 0.12 : 0.24),
+            );
+          q.vel.add(kick);
+          q.spin.add(
+            point
+              .clone()
+              .sub(q.mesh.position)
+              .cross(kick)
+              .applyQuaternion(q.mesh.quaternion.clone().invert())
+              .multiplyScalar(4 / q.size.lengthSq())
+              .clampLength(0, 3),
+          );
+        }
+      }
       if (power > 33 && q.parent >= 0) {
         const parent = this.parts[q.parent];
         if (!parent.loose) this.hit(parent, power * 0.59, wet, normal, speed);
@@ -1565,9 +1727,20 @@ export class Sim {
           contact.part.shape instanceof T.Triangle &&
           this.parts.indexOf(q) < 5 &&
           this.roofScrape(structure, q, contact.point, this.vel);
-        if (!scrape) this.hit(q, contact.closing * 0.82, false, contact.normal);
+        if (!scrape)
+          this.hit(
+            q,
+            contact.closing * 0.82,
+            false,
+            contact.normal,
+            this.vel.length(),
+            contact.point,
+          );
         if (!q.loose) this.vel.multiplyScalar(0.94);
-        else if (!scrape) q.vel.multiplyScalar(0.6);
+        else if (!scrape) {
+          const closing = Math.max(0, -q.vel.dot(contact.normal));
+          q.vel.addScaledVector(contact.normal, closing * 0.78);
+        }
       }
       if (!touching) {
         this.structureContacts.delete(structure);
@@ -1632,6 +1805,7 @@ export class Sim {
       this.flaps = !this.flaps;
     const flapOn = (side: number) => (flapAsymmetry ? side === 1 : this.flaps);
     this.time += dt;
+    this.env.forest?.step(dt);
     for (const tower of this.env.towers) tower.step(dt);
     this.burst = Math.max(0, this.burst - dt);
     if (!this.events.has("Throttle stuck"))
@@ -2122,25 +2296,62 @@ export class Sim {
                 height(this.map, x.x, x.z - 1) - height(this.map, x.x, x.z + 1),
               ).normalize()
             : up;
+        const closing = Math.max(0, -this.vel.dot(normal));
+        // Sliding loads are weaker than direct compression. Exposed tips and
+        // nacelles catch before a smooth belly does.
+        const slide = Math.sqrt(Math.max(0, speed ** 2 - closing ** 2));
+        const exposed = q.kind === "wing" || q.kind === "engine";
         const force =
-          Math.max(0, -this.vel.dot(normal)) +
-          speed * (water ? 0.52 : q.kind === "gear" ? 0.07 : 0.27);
+          closing +
+          (c
+            ? speed * (water ? 0.52 : q.kind === "gear" ? 0.07 : 0.27)
+            : slide *
+              (water
+                ? exposed
+                  ? 0.55
+                  : 0.51
+                : q.kind === "gear"
+                  ? 0.07
+                  : exposed
+                    ? 0.3
+                    : 0.24));
         if (water && this.map === 3 && this.filmFrame < 0)
           this.waterBreakup ??=
-            this.throttle < 0.2 ? "limited" : this.throttle <= 0.4 ? "heavy" : "unlimited";
-        if (force > 2) this.hit(q, force, water, normal);
+            this.throttle < 0.2
+              ? "limited"
+              : this.throttle <= 0.4
+                ? "heavy"
+                : "unlimited";
+        if (force > 2) {
+          const point = c
+            ? undefined
+            : x
+                .clone()
+                .addScaledVector(normal, -q.radius)
+                .addScaledVector(
+                  this.vel,
+                  Math.min(dt, q.radius / (speed || 1)),
+                );
+          this.hit(q, force, water, normal, this.vel.length(), point);
+        }
         if (q.kind === "core") {
           coreContact = true;
           if (this.map === 3 && water) waterContact = true;
           else {
             this.pos.y = h + q.radius;
-            this.vel.y *= -0.21;
+            if (c) this.vel.y *= -0.21;
+            else this.vel.addScaledVector(normal, closing * 1.21);
             this.vel.multiplyScalar(0.82);
           }
         }
       }
       if (!q.loose)
         for (const o of near) {
+          if (o.tree) {
+            this.hitTree(q, o);
+            if (q.loose) break;
+            continue;
+          }
           if (
             o.broken ||
             x.y > o.center.y + o.size.y / 2 + q.radius ||
@@ -2157,12 +2368,15 @@ export class Sim {
             o.size.z / 2 + q.radius - Math.abs(x.z - o.center.z),
           ];
           const axis = depths.indexOf(Math.min(...depths));
-          const force = Math.abs(v.getComponent(axis)) + 0.085 * v.length();
-          if (force < 3) continue;
           const normal = new V().setComponent(
             axis,
             Math.sign(x.getComponent(axis) - o.center.getComponent(axis)) || 1,
           );
+          const closing = c
+            ? Math.abs(v.getComponent(axis))
+            : Math.max(0, -v.dot(normal));
+          const force = closing + 0.085 * v.length();
+          if (force < 3) continue;
           const roof = o.center.y + o.size.y / 2;
           let scrape = false;
           const overlapping = this.scrapeLoads.has(o);
@@ -2175,12 +2389,20 @@ export class Sim {
             scrape = this.roofScrape(o, q, point, v);
           }
           if (!scrape)
-            this.hit(q, force * (o.mesh ? 0.91 : 0.19), false, normal);
+            this.hit(
+              q,
+              force * (o.mesh ? 0.91 : 0.19),
+              false,
+              normal,
+              v.length(),
+              c ? undefined : x.clone().addScaledVector(normal, -q.radius),
+            );
           if (o.mesh && force > 26 && this.map !== 0) {
             o.broken = true;
             o.mesh.visible = false;
             this.destroyed++;
-            for (let j = 0; j < 95; j++)
+            for (let j = 0; j < 95; j++) {
+              const local = !c && j < 42;
               this.emit(
                 new V(
                   o.center.x + (this.rand() - 0.5) * o.size.x,
@@ -2191,10 +2413,23 @@ export class Sim {
                 1,
                 37,
               );
+              if (local) {
+                const shard = this.particles.at(-1)!;
+                shard.pos.lerp(x, 0.88);
+                shard.v
+                  .addScaledVector(v, 0.18)
+                  .addScaledVector(normal, closing * 0.3);
+              }
+            }
           }
           if (q.loose) {
             if (scrape) break;
-            q.vel.multiplyScalar(0.6);
+            if (c) q.vel.multiplyScalar(0.6);
+            else
+              q.vel.addScaledVector(
+                normal,
+                -Math.min(0, q.vel.dot(normal)) * 0.78,
+              );
             if (!q.mesh.visible)
               q.vel.setComponent(axis, q.vel.getComponent(axis) * -0.55);
             break;
@@ -2252,6 +2487,7 @@ export class Sim {
       if (
         a.type === "water" ||
         a.type === "rubble" ||
+        a.type === "wood" ||
         a.type === "masonry" ||
         a.type === "spark"
       )
