@@ -1,3 +1,4 @@
+import { Forest, Tree } from "./trees";
 import { extent, segments, terrainHeight } from "./terrain";
 import { oceanSurface, seabed } from "./water";
 import { ControlTower } from "./control-tower";
@@ -17,15 +18,28 @@ export function height(i: number, x: number, z: number) {
 export function world(i: number) {
   const root = new T.Group(),
     fixed = new T.Group(),
-    { box, put } = builder(fixed);
+    { box } = builder(fixed);
   let seed = 123;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const objects: {
     center: T.Vector3;
     size: T.Vector3;
     mesh?: ReturnType<typeof batch>;
+    tree?: Tree;
     broken: boolean;
   }[] = [];
+  const trees: Tree[] = [];
+  function plant(x: number, y: number, z: number, t: number, color: number) {
+    const tree = new Tree(trees.length, new V(x, y, z), t, color);
+    trees.push(tree);
+    const width = t * (i === 0 ? 0.72 : 0.44);
+    objects.push({
+      tree,
+      center: new V(x, y + t / 2, z),
+      size: new V(width, t, width),
+      broken: false,
+    });
+  }
   const houses: VillageHouse[] = [];
   const towers: ControlTower[] = [];
   function tower(x: number, z: number, city = false) {
@@ -211,19 +225,7 @@ export function world(i: number) {
           continue;
         const z = rand() * 4200 - 2100,
           t = 9 + rand() * 14;
-        box(0x664730, x, t * 0.25, z, 1.4, t * 0.5, 1.4);
-        put(
-          new T.IcosahedronGeometry(t * 0.36),
-          rand() < 0.5 ? 0x376734 : 0x577b34,
-          x,
-          t * 0.65,
-          z,
-        );
-        objects.push({
-          center: new V(x, t * 0.5, z),
-          size: new V(t * 0.48, t, t * 0.48),
-          broken: false,
-        });
+        plant(x, 0, z, t, rand() < 0.5 ? 0x376734 : 0x577b34);
       }
     }
   }
@@ -291,24 +293,16 @@ export function world(i: number) {
         h = height(i, x, z);
       if (h < 10 || h > 290 || Math.abs(x) < 25) continue;
       const t = 5 + rand() * 16;
-      put(
-        new T.ConeGeometry(t * 0.22, t, 5),
-        rand() < 0.5 ? 0x164d39 : 0x2d6744,
-        x,
-        h + t * 0.36,
-        z,
-      );
-      objects.push({
-        center: new V(x, h + t * 0.4, z),
-        size: new V(t * 0.22, t, t * 0.22),
-        broken: false,
-      });
+      plant(x, h, z, t, rand() < 0.5 ? 0x164d39 : 0x2d6744);
     }
   }
-  const mesh = batch(fixed);
-  mesh.castShadow = false;
-  root.add(mesh);
-  return { root, objects, houses, towers, updateTraffic, ocean };
+  if (fixed.children.length) {
+    const mesh = batch(fixed);
+    mesh.castShadow = false;
+    root.add(mesh);
+  }
+  const forest = trees.length ? new Forest(root, trees, i !== 0) : undefined;
+  return { root, objects, houses, towers, updateTraffic, ocean, forest };
 }
 export function sky(scene: T.Scene) {
   scene.background = new T.Color(0xb7d4e9);
