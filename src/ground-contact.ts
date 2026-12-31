@@ -93,3 +93,28 @@ export function includeGroundContacts(
     bounds.max.y = Math.max(bounds.max.y, point.z);
   }
 }
+
+// Select an exposed skin vertex, breaking near-ties along the skid path.
+export function skinContact(map: number, mesh: T.Mesh, targetZ = 0, band = 0) {
+  const { geometry, position, quaternion } = mesh;
+  const vertices = geometry.attributes.position;
+  const local = new T.Vector3(),
+    best = new T.Vector3();
+  let gap = Infinity,
+    score = Infinity;
+  for (let i = 0; i < vertices.count; i++) {
+    local.fromBufferAttribute(vertices, i);
+    point.copy(local).applyQuaternion(quaternion).add(position);
+    const distance =
+      map === 0 || map === 1
+        ? point.y
+        : point.y - height(map, point.x, point.z);
+    const rank = distance + band * Math.abs(local.z - targetZ);
+    if (rank < score) {
+      score = rank;
+      gap = distance;
+      best.copy(point);
+    }
+  }
+  return { point: best, gap };
+}
