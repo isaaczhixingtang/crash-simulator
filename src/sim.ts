@@ -10,7 +10,12 @@ import * as T from "three";
 import { fleet, model, V, type Plane } from "./fleet";
 import { height, world } from "./world";
 import { Fragments } from "./fragments";
-import { groundCorrection, includeGroundContacts } from "./ground-contact";
+import { Hinges } from "./hinges";
+import {
+  skinContact,
+  groundCorrection,
+  includeGroundContacts,
+} from "./ground-contact";
 import {
   structureContact,
   type ContactSurface,
@@ -576,11 +581,19 @@ export class Sim {
   }
   // Local plastic fold around the strike. Keep torn triangles, paint and
   // fracture attributes, and never edit the reset geometry in place.
-  private dent(q: Part, point: T.Vector3, dv: T.Vector3, damage: number) {
+  private dent(
+    q: Part,
+    point: T.Vector3,
+    dv: T.Vector3,
+    damage: number,
+    localOnly = false,
+  ) {
     const inverse = q.mesh.quaternion.clone().invert();
     const local = point.clone().sub(q.mesh.position).applyQuaternion(inverse);
     const inward = dv.clone().normalize().applyQuaternion(inverse);
-    const radius = Math.max(q.radius * 2.6, this.p.r);
+    const radius = localOnly
+      ? this.p.r * 1.1
+      : Math.max(q.radius * 2.6, this.p.r);
     const depth = Math.min(1, damage) * radius * 0.38;
     if (damage < 0.025) return;
     this.editSkin(q);
@@ -594,9 +607,11 @@ export class Sim {
       // Bend the cross-section around the strike, tapering to zero at
       // both seams so an intact joint never opens a visible gap.
       const u = (v.z - bounds.min.z) / q.size.z;
-      const bend = fuselage
-        ? (0.42 * Math.sin(Math.PI * u)) / (1 + ((v.z - local.z) / radius) ** 2)
-        : 0;
+      const bend =
+        fuselage && !localOnly
+          ? (0.42 * Math.sin(Math.PI * u)) /
+            (1 + ((v.z - local.z) / radius) ** 2)
+          : 0;
       const fold =
         bend + Math.max(0, 1 - d / 1.6) ** 2 * (1 + 0.22 * Math.sin(19 * d));
       v.addScaledVector(inward, depth * fold);
@@ -672,6 +687,7 @@ export class Sim {
     this.cabin = undefined;
   }
   dispose() {
+    this.hinges.clear();
     this.clearEncounters();
     for (const part of this.parts) {
       if (part.skin !== part.mesh.geometry) part.skin.dispose();
@@ -742,6 +758,8 @@ export class Sim {
   emergencyActive = false;
   touchdown = 0;
   belly = false;
+  readonly hinges = new Hinges();
+  private groundTears = new Set<Part>();
   private wear = 0;
   private sink = 0;
   private cuts = 0;
@@ -761,6 +779,46 @@ export class Sim {
     q.fractureMask = 0;
     this.fractureDirty = true;
   }
+  private groundTear(
+    q: Part,
+    point: T.Vector3,
+    normal: T.Vector3,
+    load: number,
+    radius: number,
+  ) {
+    this.prepareTear(q);
+    const inverse = q.mesh.quaternion.clone().invert();
+    const pos = point.clone().sub(q.mesh.position).applyQuaternion(inverse);
+    const outward = normal.clone().negate().applyQuaternion(inverse);
+    const panel: number[] = [];
+    const holes = tear(q, 0, () => this.rand(), 0, {
+      pos,
+      normal: outward,
+      radius,
+      panel,
+    });
+    this.groundTears.add(q);
+    const hanging =
+      load < 49 &&
+      radius > this.p.r * 0.36 &&
+      panel.length >= 9 &&
+      this.hinges.joints.length < 10;
+    if (hanging) this.hinges.panel(q, panel, pos, outward, radius, load);
+    const chips = holes
+      .slice(1, 3)
+      .map((h) => ({ ...h, radius: radius * 0.15 }));
+    if (!hanging) chips.push(holes[0]);
+    this.fragments.scatter(
+      q.mesh,
+      this.vel,
+      normal,
+      load,
+      this.p.r,
+      () => this.rand(),
+      1,
+      chips,
+    );
+  }
   private scrape(speed: number) {
     if (speed < 1) return;
     const r = this.p.r;
@@ -774,6 +832,32 @@ export class Sim {
     this.wear += speed * dt * (0.45 + speed / 115 + this.sink / 12);
     if (this.wear < 38 || this.cuts >= 24) return;
     this.wear -= 38;
+    if (!mission(this.map)) {
+      const cut = this.cuts++;
+      // Shift the load along the runway-facing strip as more skin wears away.
+      const contacts = this.parts
+        .slice(0, 5)
+        .filter((q) => !q.loose)
+        .map((q) => ({
+          q,
+          ...skinContact(
+            this.map,
+            q.mesh,
+            q.size.z * (((cut * 0.382) % 1) - 0.5),
+            0.045,
+          ),
+        }));
+      const lowest = Math.min(...contacts.map((a) => a.gap));
+      const strip = contacts.filter((a) => a.gap <= lowest + r * 0.16);
+      if (!strip.length) return;
+      const { q, point } = strip[cut % strip.length];
+      const chunk = cut % 4 === 0;
+      const radius =
+        r * (chunk ? 0.72 + this.sink * 0.012 : 0.23 + this.rand() * 0.15);
+      this.groundTear(q, point, up, speed * 0.15 + this.sink * 2, radius);
+      q.hp = Math.max(0.1, q.hp - (chunk ? 0.15 : 0.034));
+      return;
+    }
     const q = this.parts[[0, 2, 3][this.cuts++ % 3]];
     if (q.loose) return;
     const chunk = this.rand() < Math.min(0.36, speed / 1100 + this.sink / 42);
@@ -814,6 +898,8 @@ export class Sim {
     this.wear = this.sink = this.cuts = 0;
     this.clearEncounters();
     this.punctured.clear();
+    this.groundTears.clear();
+    this.hinges.clear();
     Object.assign(this, {
       pitch: 0,
       roll: 0,
@@ -1131,19 +1217,21 @@ export class Sim {
         q.mesh.material.color.setScalar(0.91);
         this.poseMember(leader, q);
       } else {
-        // Buckling rebuilds from the original mesh, which would seal a puncture.
-        if (!this.punctured.has(q)) buckle(q, damage);
-        const origins = tear(q, damage, () => this.rand());
-        this.fragments.scatter(
-          q.mesh,
-          this.vel,
-          normal,
-          power,
-          this.p.r,
-          () => this.rand(),
-          0.16,
-          origins,
-        );
+        if (!this.groundTears.has(q)) {
+          // Buckling rebuilds from the original mesh, which would seal a puncture.
+          if (!this.punctured.has(q)) buckle(q, damage);
+          const origins = tear(q, damage, () => this.rand());
+          this.fragments.scatter(
+            q.mesh,
+            this.vel,
+            normal,
+            power,
+            this.p.r,
+            () => this.rand(),
+            0.16,
+            origins,
+          );
+        }
         q.spin.multiplyScalar(0.38);
         if (closing > 0) {
           // Plastic deformation and ground friction absorb forward momentum.
@@ -1313,6 +1401,7 @@ export class Sim {
     normal = up,
     speed = this.vel.length(),
     point?: T.Vector3,
+    dryContact = false,
   ) {
     if (q.loose) return;
     const tough =
@@ -1330,14 +1419,31 @@ export class Sim {
       (this.waterBreakup === "limited" || this.waterBreakup === "spent");
     if (limited && q.hp <= 0) return;
     const damage = Math.pow(power / tough, 1.45);
+    if (dryContact) this.hinges.impact(q, -this.vel.dot(normal));
+    if (dryContact && point && power > 8 && !this.groundTears.has(q)) {
+      this.groundTear(
+        q,
+        point,
+        normal,
+        power,
+        Math.min(this.p.r, Math.max(q.radius, 0.55 * this.p.r)) *
+          clamp(power / 52, 0.32, 0.94),
+      );
+    }
     if (point && q.hp === 1 && power > 12 && !mission(this.map)) {
       const impulse = normal
         .clone()
         .addScaledVector(this.vel, -(wet ? 0.45 : 0.2) / (speed || 1));
-      this.dent(q, point, impulse, Math.min(wet ? 0.42 : 0.75, damage * 0.46));
+      this.dent(
+        q,
+        point,
+        impulse,
+        Math.min(wet ? 0.42 : 0.75, damage * 0.46),
+        dryContact,
+      );
     }
     q.hp -= freeWater ? damage * waterDamageScale(speed, power) : damage;
-    q.mesh.material.color.setScalar(Math.max(0.22, q.hp));
+    if (!dryContact) q.mesh.material.color.setScalar(Math.max(0.22, q.hp));
     if (wet) {
       this.water = true;
       this.emit(
@@ -1376,6 +1482,21 @@ export class Sim {
           );
         }
       } else {
+        if (
+          dryContact &&
+          q.kind === "wing" &&
+          power < 39 &&
+          !this.parts[q.parent].loose &&
+          !this.parts.some((child) => this.parts[child.parent] === q) &&
+          this.hinges.joints.length < 12
+        ) {
+          q.loose = true;
+          q.hp = 0;
+          this.fractureDirty = true;
+          q.cohesion = 0.72;
+          this.hinges.tip(this.parts[q.parent], q);
+          return;
+        }
         this.detach(q, power, normal, false, 1, undefined, freeWater);
         if (point && !mission(this.map)) {
           const kick = normal
@@ -2145,8 +2266,20 @@ export class Sim {
         if (
           (q.kind === "engine" || q.kind === "gear") &&
           q.mesh.position.y - q.radius <= floor + 0.04
-        )
+        ) {
+          if (!c && q.kind === "engine") {
+            const contact = skinContact(this.map, q.mesh);
+            if (contact.gap > 0.04) continue;
+            this.groundTear(
+              q,
+              contact.point,
+              up,
+              14 + speed * 0.14,
+              q.radius * 0.48,
+            );
+          }
           this.detach(q, 14 + speed * 0.14);
+        }
       }
     }
     if (this.belly) this.scrape(speed);
@@ -2156,14 +2289,27 @@ export class Sim {
     for (const q of this.parts) {
       const m = q.mesh,
         x = m.position;
-      if (this.carried.has(q)) continue;
+      if (this.carried.has(q) || this.hinges.joints.some((j) => j.part === q))
+        continue;
       // Keep a ballistic reference for the camera and burning fuel after breakup.
       if (!m.visible && !(q.loose && (q.kind === "core" || q.heat))) continue;
       const h = height(this.map, x.x, x.z),
         water =
           (this.map === 3 && h === 0) || (this.filmFrame >= 0 && this.water);
+      const dry =
+        !c &&
+        !water &&
+        !q.loose &&
+        q.kind !== "gear" &&
+        (!controlled || q.kind === "wing" || h > floor + 0.04) &&
+        (!this.ground || this.belly);
+      const contact =
+        dry && x.y - h < q.size.length() * 1.5
+          ? skinContact(this.map, m)
+          : undefined;
       if (q.loose) {
-        const inWater = this.map === 3 && h === 0 && x.y < Math.min(p.r, q.radius);
+        const inWater =
+          this.map === 3 && h === 0 && x.y < Math.min(p.r, q.radius);
         if (m.visible && !(inWater && this.parts.indexOf(q) < 5)) {
           airflow(q, dt);
           if (q.cohesion <= 0) this.shatter(q, q.vel.length(), new V(), q.vel);
@@ -2262,6 +2408,7 @@ export class Sim {
           }
         }
         if (correction > 0) {
+          if (!water) this.hinges.impact(q, -q.vel.y);
           if (m.visible && -q.vel.y > (water ? 45 : 32) * q.cohesion)
             this.shatter(q, -q.vel.y, up, q.vel);
           if (water) {
@@ -2284,16 +2431,19 @@ export class Sim {
           }
         }
       } else if (
-        x.y - q.radius <= h + 0.04 &&
+        (dry ? contact && contact.gap <= 0.04 : x.y - q.radius <= h + 0.04) &&
         !(this.ground && q.kind === "gear") &&
-        !(controlled && !water && h <= floor + 0.04)
+        !(controlled && !dry && !water && h <= floor + 0.04)
       ) {
+        const strike = contact?.point ?? x;
         const normal =
           this.map === 2 || (this.map === 3 && !water)
             ? new V(
-                height(this.map, x.x - 1, x.z) - height(this.map, x.x + 1, x.z),
+                height(this.map, strike.x - 1, strike.z) -
+                  height(this.map, strike.x + 1, strike.z),
                 2,
-                height(this.map, x.x, x.z - 1) - height(this.map, x.x, x.z + 1),
+                height(this.map, strike.x, strike.z - 1) -
+                  height(this.map, strike.x, strike.z + 1),
               ).normalize()
             : up;
         const closing = Math.max(0, -this.vel.dot(normal));
@@ -2323,22 +2473,24 @@ export class Sim {
                 ? "heavy"
                 : "unlimited";
         if (force > 2) {
-          const point = c
-            ? undefined
-            : x
-                .clone()
-                .addScaledVector(normal, -q.radius)
-                .addScaledVector(
-                  this.vel,
-                  Math.min(dt, q.radius / (speed || 1)),
-                );
-          this.hit(q, force, water, normal, this.vel.length(), point);
+          const point =
+            contact?.point ??
+            (c
+              ? undefined
+              : x
+                  .clone()
+                  .addScaledVector(normal, -q.radius)
+                  .addScaledVector(
+                    this.vel,
+                    Math.min(dt, q.radius / (speed || 1)),
+                  ));
+          this.hit(q, force, water, normal, this.vel.length(), point, dry);
         }
         if (q.kind === "core") {
           coreContact = true;
           if (this.map === 3 && water) waterContact = true;
           else {
-            this.pos.y = h + q.radius;
+            this.pos.y = contact ? this.pos.y - contact.gap : h + q.radius;
             if (c) this.vel.y *= -0.21;
             else this.vel.addScaledVector(normal, closing * 1.21);
             this.vel.multiplyScalar(0.82);
@@ -2475,6 +2627,7 @@ export class Sim {
       this.cabin!.releasePlayer(this.vel, dt);
     }
     this.cabin?.step(dt, this.vel, this.map);
+    this.hinges.step(this.map, dt, this.vel, this.fragments, () => this.rand());
     this.fragments.step(this.map, dt);
     if (this.parts[0].loose) {
       this.pos.copy(this.parts[0].mesh.position);

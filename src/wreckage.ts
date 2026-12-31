@@ -182,7 +182,12 @@ export function tear(
   damage: number,
   rand: () => number,
   bellyRadius = 0,
-  strike?: { pos: T.Vector3; normal: T.Vector3; radius: number },
+  strike?: {
+    pos: T.Vector3;
+    normal: T.Vector3;
+    radius: number;
+    panel?: number[];
+  },
 ) {
   const geometry = q.mesh.geometry;
   const sampler = new MeshSurfaceSampler(q.mesh).build();
@@ -243,9 +248,10 @@ export function tear(
       planes.push(new T.Plane(direction, radius - direction.dot(pos)));
     }
     // Cut through both skins of thin plates, but keep hull damage local.
-    const depth = surface(q)
-      ? q.size.length()
-      : radius * (strike || bellyRadius ? 0.6 : 0.24);
+    const depth =
+      surface(q) && !strike?.panel
+        ? q.size.length()
+        : radius * (strike || bellyRadius ? 0.6 : 0.24);
     planes.push(new T.Plane(normal, depth - normal.dot(pos)));
     planes.push(new T.Plane(normal.clone().negate(), depth + normal.dot(pos)));
     holes.push({ pos, normal, color, radius, planes });
@@ -386,6 +392,11 @@ export function tear(
           if (outside.length >= 3) next.push(outside);
           inside = split(inside, plane, true);
         }
+        // Retain the actual clipped triangles for a flap on the surviving seam.
+        if (strike?.panel && hole === holes[0])
+          for (let j = 2; j < inside.length; j++)
+            for (const vertex of [inside[0], inside[j - 1], inside[j]])
+              strike.panel.push(vertex.p.x, vertex.p.y, vertex.p.z);
       }
       remaining = next;
     }

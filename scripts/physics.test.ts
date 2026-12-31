@@ -2413,3 +2413,91 @@ test("mountain and island pines react at terrain elevation", () => {
     }
   }
 });
+
+test("belly tears retain underside triangles, spare the crown and clean up on replay", () => {
+  const s = new Sim(fleet[25], 0, airport);
+  const skid = () => {
+    s.pos.set(0, 2, 0);
+    s.vel.set(0, -6, -83);
+    s.throttle = 0.3;
+    advance(s, 4);
+    const flap = s.hinges.joints[0];
+    assert(flap && !flap.part && flap.owner === s.parts[0]);
+    assert(flap.anchor.y < -s.p.r * 0.5);
+    const crown = (geometry: T.BufferGeometry) => {
+      const vertices = geometry.attributes.position;
+      const points = new Set<string>();
+      for (let i = 0; i < vertices.count; i++)
+        if (vertices.getY(i) > 0)
+          points.add(
+            new T.Vector3().fromBufferAttribute(vertices, i).toArray().join(),
+          );
+      return points;
+    };
+    assert.deepEqual(crown(flap.owner.skin), crown(flap.owner.intact));
+    advance(s, 110);
+    assert(s.parts.slice(1, 5).some((q) => q.skin !== q.intact));
+    assert(s.hinges.joints.length <= 12);
+    return flap;
+  };
+  const first = skid();
+  s.reset();
+  assert.equal(first.mesh.parent, null);
+  assert.equal(s.hinges.joints.length, 0);
+  const second = skid();
+  assert.deepEqual(first.anchor, second.anchor);
+  assert.equal(first.angle, second.angle);
+  s.dispose();
+  assert.equal(second.mesh.parent, null);
+});
+
+test("a rolled wingtip swings with its separated parent then breaks free on the runway", () => {
+  const s = new Sim(fleet[25], 0, airport);
+  s.pos.set(0, 9, 0);
+  s.vel.set(0, -7, -68);
+  s.roll = 0.7;
+  s.throttle = 0.3;
+  s.fuel = 0;
+  s.step([]);
+  const joint = s.hinges.joints.find((j) => j.part);
+  assert(joint?.part && joint.part.side === -1);
+  assert(s.parts.filter((q) => q.side === 1).every((q) => q.hp === 1));
+  const angle = joint.angle;
+  advance(s, 35);
+  assert(joint.owner.loose && s.hinges.joints.includes(joint));
+  assert(Math.abs(joint.angle - angle) > 0.1);
+  const anchor = joint.owner.mesh.localToWorld(joint.anchor.clone());
+  assert(
+    anchor.distanceTo(joint.mesh.localToWorld(joint.pivot.clone())) < 1e-5,
+  );
+  advance(s, 75);
+  assert(!s.hinges.joints.includes(joint));
+  assert(joint.part.loose && joint.part.vel.length() > 0);
+  assert(
+    joint.owner.mesh
+      .localToWorld(joint.anchor.clone())
+      .distanceTo(joint.mesh.localToWorld(joint.pivot.clone())) > 0.1,
+  );
+  s.dispose();
+});
+
+test("nose-first and hard belly impacts tear the first exposed skin", () => {
+  const s = new Sim(fleet[25], 0, airport);
+  s.pos.set(0, 10, 0);
+  s.vel.set(0, -12, -75);
+  s.pitch = -0.35;
+  advance(s, 13);
+  assert(s.hinges.joints.some((j) => j.owner.kind === "nose"));
+  assert.equal(s.parts[0].skin, s.parts[0].intact);
+  s.reset();
+  s.pos.set(0, 3, 0);
+  s.vel.set(0, -24, -82);
+  advance(s, 5);
+  const panel = s.hinges.joints.find((j) => j.owner.kind === "core");
+  assert(panel && panel.anchor.y < 0);
+  s.hinges.impact(panel.owner, 45);
+  s.step([]);
+  assert(!s.hinges.joints.includes(panel));
+  assert.equal(panel.mesh.parent, null);
+  s.dispose();
+});
