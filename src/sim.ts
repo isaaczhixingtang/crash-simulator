@@ -1806,6 +1806,7 @@ export class Sim {
       structure: {
         bounds: T.Box3;
         panels: readonly Panel[];
+        velocity?: T.Vector3;
         broken: boolean;
         strike(
           contact: SurfaceContact<Panel>,
@@ -1816,17 +1817,21 @@ export class Sim {
       const handled = this.structureContacts.get(structure);
       let touching = false;
       let first: { q: Part; contact: SurfaceContact<Panel> } | undefined;
+      // Sweep against the patrol's current pose in its moving frame.
+      const motion = structure.velocity;
+      const moving = motion && motion.lengthSq() > 0;
       for (const { q, from, to, velocity, bounds } of sweeps) {
-        if (q.loose || !bounds.intersectsBox(structure.bounds)) continue;
+        if (q.loose || (!moving && !bounds.intersectsBox(structure.bounds)))
+          continue;
         sphere.center.copy(to);
         sphere.radius = q.radius;
         touching ||= structure.bounds.intersectsSphere(sphere);
         const contact = structureContact<Panel>(
           structure,
-          from,
+          moving ? from.clone().addScaledVector(motion, dt) : from,
           to,
           q.radius,
-          velocity,
+          moving ? velocity.clone().sub(motion) : velocity,
           handled,
         );
         if (!contact) continue;
@@ -1844,7 +1849,13 @@ export class Sim {
         // the first contact opens a gap. Standing panels can still hit the plane.
         if (!handled) {
           const removed = structure.strike(contact);
-          if (structure.broken) this.destroyed++;
+          if (structure.broken) {
+            this.destroyed++;
+            if (structure.velocity) {
+              this.emit(contact.point, "fire", 60, 32);
+              this.emit(contact.point, "smoke", 38, 16);
+            }
+          }
           for (const panel of removed) {
             this.emit(
               panel.position,
@@ -2293,6 +2304,7 @@ export class Sim {
         q.mesh.rotateZ(bend);
       }
     }
+    this.env.base?.movePatrols(this.time, dt);
     if (flightStart && flightEnd && attitudeStart)
       this.hitStructures(flightStart, flightEnd, attitudeStart, rot);
     const strike = this.env.base?.step(this, dt);

@@ -152,6 +152,26 @@ export function world(i: number) {
   if (i === 0 || i === 1 || i === militaryMap) land.position.y = -0.22;
   root.add(land);
   const base = i === militaryMap ? militaryBase(root, fixed) : undefined;
+  if (base) {
+    for (const side of [-1, 1]) {
+      tower(side * 125, side * 550);
+      for (let j = -5; j <= 5; j++) {
+        const z = j * 110;
+        houses.push(
+          new VillageHouse(side * 250, z, 7 + rand() * 3, -side, 0x904935),
+        );
+        for (let k = 0; k < 5; k++)
+          plant(
+            side * (221 + rand() * 64),
+            0,
+            z + 23 + k * 13,
+            11 + rand() * 9,
+            0x285836,
+          );
+      }
+    }
+    VillageHouse.render(root, houses);
+  }
   let updateTraffic;
   if (i === 0 || i === 1 || i === militaryMap) {
     const runway = i === 1 ? 1260 : 0;
