@@ -109,17 +109,6 @@ function patrolPosition(index: number, time: number) {
   );
 }
 
-function groundTargets(sim: Sim, vehicles: Vehicle[]): Target[][] {
-  return [
-    vehicles.filter((v) => v.kind === "tank"),
-    sim.env.houses,
-    vehicles.filter((v) => v.kind === "parked"),
-    sim.env.objects,
-    vehicles.filter((v) => v.kind === "cannon"),
-    sim.env.towers,
-    vehicles.filter((v) => v.kind === "launcher"),
-  ];
-}
 type Target =
   | Vehicle
   | import("./village").VillageHouse
@@ -195,7 +184,6 @@ export function combat(root: T.Group, vehicles: Vehicle[], debris: BaseDebris) {
       mesh,
       velocity: new V(),
       age: 0,
-      target: undefined as Target | undefined,
       tank: false,
       player: false,
     };
@@ -204,7 +192,6 @@ export function combat(root: T.Group, vehicles: Vehicle[], debris: BaseDebris) {
     nextTank = 0,
     nextJet = 0,
     sortie = 0,
-    ground = 0,
     salvo = 0;
 
   function movePatrols(time: number, dt: number) {
@@ -280,7 +267,6 @@ export function combat(root: T.Group, vehicles: Vehicle[], debris: BaseDebris) {
     }
     shot.player = true;
     shot.tank = false;
-    shot.target = undefined;
     shot.age = 0;
     shot.velocity
       .subVectors(point, origin)
@@ -292,7 +278,7 @@ export function combat(root: T.Group, vehicles: Vehicle[], debris: BaseDebris) {
     sim.emit(origin, "spark", 4, 5);
   }
 
-  function launch(sim: Sim, source: Vehicle, target?: Target) {
+  function launch(sim: Sim, source: Vehicle) {
     const shot = shots.find((s) => !s.mesh.visible);
     if (!shot) return;
     shot.player = false;
@@ -300,12 +286,10 @@ export function combat(root: T.Group, vehicles: Vehicle[], debris: BaseDebris) {
     const origin = source.bounds.getCenter(shot.mesh.position);
     if (source.gun) origin.copy(source.gun.position);
     const speed = shot.tank ? 365 : 535;
-    const dest = target ? aim(target) : sim.pos.clone();
-    if (!target) {
-      for (let i = 0; i < 5; i++) {
-        const travel = origin.distanceTo(dest) / speed;
-        dest.copy(sim.pos).addScaledVector(sim.vel, travel);
-      }
+    const dest = sim.pos.clone();
+    for (let i = 0; i < 5; i++) {
+      const travel = origin.distanceTo(dest) / speed;
+      dest.copy(sim.pos).addScaledVector(sim.vel, travel);
     }
     shot.velocity.subVectors(dest, origin).normalize().multiplyScalar(speed);
     if (source.gun) {
@@ -316,7 +300,6 @@ export function combat(root: T.Group, vehicles: Vehicle[], debris: BaseDebris) {
     shot.mesh.material.color.setHex(shot.tank ? 0xff7020 : 0xffef68);
     shot.mesh.visible = true;
     shot.age = 0;
-    shot.target = target;
     sim.emit(origin, "fire", 8, 6);
   }
 
@@ -324,7 +307,7 @@ export function combat(root: T.Group, vehicles: Vehicle[], debris: BaseDebris) {
     nextPlayer = 0;
     nextTank = 1;
     nextJet = 0.55;
-    sortie = ground = salvo = 0;
+    sortie = salvo = 0;
     for (const v of vehicles) {
       v.broken = false;
       v.hp = strength[v.kind];
@@ -333,7 +316,6 @@ export function combat(root: T.Group, vehicles: Vehicle[], debris: BaseDebris) {
     }
     for (const s of shots) {
       s.mesh.visible = false;
-      s.target = undefined;
       s.age = 0;
     }
     movePatrols(0, 1 / 90);
@@ -353,30 +335,13 @@ export function combat(root: T.Group, vehicles: Vehicle[], debris: BaseDebris) {
     if (sim.time >= nextJet) {
       const live = patrols.filter((p) => !p.broken);
       const jet = live[sortie % live.length];
-      if (jet) {
-        const player =
-          sortie % 2 === 0 &&
-          !sim.terminalCrash &&
-          jet.mesh.position.distanceTo(sim.pos) < 860;
-        if (player) launch(sim, jet);
-        else {
-          const groups = groundTargets(sim, vehicles);
-          for (let i = 0; i < groups.length; i++) {
-            const candidates = groups[ground++ % groups.length].filter(
-              (t) => !t.broken,
-            );
-            if (!candidates.length) continue;
-            const distance = (t: Target) =>
-              aim(t).distanceToSquared(jet.mesh.position);
-            launch(
-              sim,
-              jet,
-              candidates.reduce((a, b) => (distance(a) < distance(b) ? a : b)),
-            );
-            break;
-          }
-        }
-      }
+      if (
+        jet &&
+        sortie % 2 === 0 &&
+        !sim.terminalCrash &&
+        jet.mesh.position.distanceTo(sim.pos) < 860
+      )
+        launch(sim, jet);
       sortie++;
       nextJet = sim.time + 0.95;
     }
@@ -399,11 +364,7 @@ export function combat(root: T.Group, vehicles: Vehicle[], debris: BaseDebris) {
         sim.emit(hit.point, "spark", 25, 22);
         sim.emit(hit.point, "fire", 12, 12);
       } else {
-        const groups = shot.player
-          ? targets(sim)
-          : shot.target
-            ? [[shot.target]]
-            : [];
+        const groups = shot.player ? targets(sim) : [];
         let impact = false;
         for (const group of groups) {
           for (const target of group) {

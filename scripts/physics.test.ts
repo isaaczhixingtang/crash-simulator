@@ -2742,7 +2742,7 @@ test("Military Base launches and hits repeat after reset and misses expire", () 
   }
 });
 
-test("Military Base patrols, gun hits and ground destruction repeat after restart", () => {
+test("Military Base patrols hit the player and spare ground assets before and after restart", () => {
   const s = new FlightSim(fleet[0], 4);
   const base = s.env.base!;
   try {
@@ -2756,12 +2756,14 @@ test("Military Base patrols, gun hits and ground destruction repeat after restar
         ),
       );
       const start = base.patrols[0].mesh.position.clone();
+      const ground = base.vehicles.filter((v) => v.kind !== "patrol");
+      const health = ground.map((v) => v.hp);
       let jet = false,
         tank = false;
       for (let i = 0; i < 810; i++) {
         s.step([]);
         for (const shot of base.shots) {
-          if (!shot.mesh.visible || shot.target) continue;
+          if (!shot.mesh.visible) continue;
           if (shot.tank) tank = true;
           else jet = true;
         }
@@ -2773,16 +2775,11 @@ test("Military Base patrols, gun hits and ground destruction repeat after restar
       assert(
         jet && tank && start.distanceTo(base.patrols[0].mesh.position) > 100,
       );
-      for (const kind of ["tank", "parked", "cannon", "launcher"])
-        assert(
-          base.vehicles.some(
-            (v) => v.kind === kind && v.broken && !v.mesh.visible,
-          ),
-          kind,
-        );
-      assert(s.env.towers.some((t) => t.broken));
-      assert(s.env.houses.some((h) => h.broken));
-      assert(s.env.objects.some((o) => o.tree?.snapped));
+      assert.deepEqual(ground.filter((v) => v.broken).map((v) => v.kind), []);
+      assert.deepEqual(ground.map((v) => v.hp), health);
+      assert(s.env.towers.every((t) => !t.broken));
+      assert(s.env.houses.every((h) => !h.broken));
+      assert(s.env.objects.every((o) => !o.broken && !o.tree?.snapped));
       assert(s.terminalCrash);
       return [
         s.destroyed,
@@ -2792,6 +2789,31 @@ test("Military Base patrols, gun hits and ground destruction repeat after restar
       ];
     };
     assert.deepEqual(run(), run());
+  } finally {
+    s.dispose();
+  }
+});
+
+test("Military Base patrols skip alternate, out-of-range and post-crash passes", () => {
+  const s = new FlightSim(fleet[0], 4);
+  const base = s.env.base!;
+  try {
+    const pass = (time: number, index: number, range: number) => {
+      s.time = time;
+      s.pos.copy(base.patrols[index].mesh.position);
+      s.pos.x += range;
+      base.fire(s, dt);
+      return base.shots.filter((shot) => shot.mesh.visible && !shot.tank).length;
+    };
+    assert.equal(pass(0.54, 0, 859), 0);
+    assert.equal(pass(0.55, 0, 859), 1);
+    assert.equal(pass(1.5, 1, 859), 1);
+    assert.equal(pass(2.45, 2, 860), 1);
+    assert.equal(pass(3.41, 0, 859), 1);
+    assert.equal(pass(4.37, 1, 859), 2);
+    assert.equal(pass(5.33, 2, 859), 2);
+    s.parts[0].loose = true;
+    assert.equal(pass(6.29, 0, 859), 2);
   } finally {
     s.dispose();
   }
