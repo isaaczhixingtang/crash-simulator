@@ -355,6 +355,7 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
     return v * v * (3 - 2 * v);
   };
   const transport = [13, 14, 15].includes(id);
+  const airliner = !delta && !jet && !small && id !== 21 && id !== 12;
   const noseStart = delta ? -0.24 : small || id === 21 ? -0.39 : -0.36;
   const tailStart = delta ? 0.38 : transport ? 0.23 : 0.29;
   function profile(t: number) {
@@ -384,7 +385,14 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
       : 0;
     const tailLift =
       smooth((t - tailStart) / (0.5 - tailStart)) * (transport ? 0.92 : 0.43);
-    const noseDroop = delta ? -0.62 * (1 - smooth((t + 0.5) / 0.147)) : 0;
+    const noseDroop = delta
+      ? -0.62 * (1 - smooth((t + 0.5) / 0.147))
+      : airliner
+        ? -(id === 2 ? 0.14 : transport ? 0.17 : 0.24) *
+          smooth((t + 0.5) / 0.047) *
+          Math.max(0, top) *
+          (1 - smooth((t + 0.5) / 0.117))
+        : 0;
     const bodyHeight = jet ? 0.74 : delta ? 0.86 : small ? 0.91 : 1;
     return new V(
       Math.sin(theta) * r * (pr + lift) * (jet ? 0.91 : 1),
@@ -536,20 +544,73 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
         glazing(-0.3, -0.228, 1.02, 0.31, 0.05);
         glazing(-0.22, -0.143, 1.02, 0.32);
         if (id === 21) glazing(-0.131, -0.086, 1.14, 0.18);
-      } else {
-        const t = delta
-          ? -0.306
-          : id === 2
-            ? -0.43
-            : id === 12
-              ? -0.421
-              : id === 13 || id === 14
-                ? -0.437
-                : -0.445;
-        const v = id === 2 ? 0.53 : transport ? 0.71 : 0.63;
-        glazing(t, t + 0.027, v, 0.245, 0.13);
-        glazing(t + 0.028, t + 0.057, v + 0.21, 0.195, 0.08);
-        if (id !== 12) glazing(t + 0.058, t + 0.079, v + 0.29, 0.13, 0.025);
+      } else if (!airliner) {
+        const t = delta ? -0.306 : -0.421;
+        glazing(t, t + 0.027, 0.63, 0.245, 0.13);
+        glazing(t + 0.028, t + 0.057, 0.84, 0.195, 0.08);
+        if (delta) glazing(t + 0.058, t + 0.079, 0.92, 0.13, 0.025);
+      } else if (i === 1) {
+        // Each post runs from sill to roof in (angle, longitudinal station).
+        // Sweep the front pair back from a narrow center post onto the cheeks.
+        const raised = id === 2;
+        const mask = id === 5;
+        const modern = mask || id === 4;
+        const posts = raised
+          ? [
+              [0, -0.433, 0, -0.415],
+              [0.48, -0.42, 0.39, -0.403],
+              [0.65, -0.397, 0.49, -0.389],
+              [0.72, -0.377, 0.54, -0.377],
+            ]
+          : [
+              [0, -0.463, 0, -0.438],
+              [1.02, -0.441, 0.72, -0.419],
+              [1.23, -0.407, 0.92, -0.398],
+              [modern ? 1.2 : 1.28, -0.38, 1.01, -0.383],
+            ];
+        const lerp = T.MathUtils.lerp;
+        for (let pane = 0; pane < 3; pane++) {
+          const left = posts[pane],
+            right = posts[pane + 1];
+          const layer = (
+            inset: number,
+            lift: number,
+            tint: number,
+            finish: Finish,
+          ) => {
+            const point = (u: number, v: number) => {
+              const y = lerp(inset, 1 - inset, v);
+              const bevel = (modern ? 0.09 : 0.035) * (2 * v - 1) ** 8;
+              const edge = inset * 0.65 + bevel;
+              const x = lerp(pane === 0 ? inset * 0.45 : edge, 1 - edge, u);
+              const at = (k: number) => lerp(left[k], right[k], x);
+              return skin(
+                side * lerp(at(0), at(2), y),
+                lerp(at(1), at(3), y) -
+                  (pane === 0 ? (raised ? 0.013 : 0.025) * x * (1 - x) : 0),
+                lift,
+              );
+            };
+            put(
+              surface(point, 12, 8, side < 0, (u, v) =>
+                surfaceNormal(point, u, v).multiplyScalar(side),
+              ),
+              tint,
+              0,
+              0,
+              0,
+              finish,
+            );
+          };
+          layer(0, 0.008, mask ? 0x101923 : white, "paint");
+          layer(mask ? 0 : 0.04, 0.014, 0x15202b, "steel");
+          layer(
+            0.092,
+            0.021,
+            pane ? 0x122738 : modern ? 0x164056 : 0x173446,
+            "glass",
+          );
+        }
       }
 
       if (!jet && id !== 12) {

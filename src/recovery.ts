@@ -73,6 +73,19 @@ export function activate(s: Sim, c: Case) {
     if (h === "smoke") part.heat = 2;
   }
 }
+export function ditchingResult(s: Sim, vy: number) {
+  if (s.gearProgress > 0.05) return "Retract the gear before ditching";
+  if (s.pitch < -0.03) return "Nose too low · tap ↓ to flare near 25 ft";
+  if (
+    vy < -4.8 ||
+    Math.abs(s.roll) > 0.12 ||
+    Math.abs(s.pitch) > 0.1 ||
+    s.vel.length() > s.p.stall * 1.37
+  )
+    return "Hard water impact";
+  return "Safe ditching";
+}
+
 export function recoveryResult(s: Sim, c: Case, vy: number) {
   if (s.impact || s.parts[0].loose) return "Structural failure";
   if (Math.abs(s.pos.x) > 15000 || Math.abs(s.pos.z) > 15000 || s.time > 200)
@@ -94,16 +107,7 @@ export function recoveryResult(s: Sim, c: Case, vy: number) {
   if (!s.emergencyActive && s.ground) return "Climb after liftoff";
   if (c.water && s.pos.y <= 1.55 * s.p.r) {
     if (!within) return "Missed the ditching zone";
-    if (s.gearProgress > 0.05) return "Retract the gear before ditching";
-    if (s.pitch < -0.03) return "Nose too low · tap ↓ to flare near 25 ft";
-    if (
-      vy < -4.8 ||
-      Math.abs(s.roll) > 0.12 ||
-      Math.abs(s.pitch) > 0.1 ||
-      s.vel.length() > s.p.stall * 1.37
-    )
-      return "Hard water impact";
-    return "Safe ditching";
+    return ditchingResult(s, vy);
   }
   if (s.ground) {
     if (!within) return "Outside the runway";

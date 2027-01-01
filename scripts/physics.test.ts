@@ -2552,3 +2552,66 @@ test("nose-first and hard belly impacts tear the first exposed skin", () => {
   assert.equal(panel.mesh.parent, null);
   s.dispose();
 });
+
+test("faces settle after transient alarms and resist dive threshold chatter", () => {
+  const s = new Sim(fleet[0], 0, airport);
+  try {
+    const sample = (pitch: number, sink: number, ticks = 1) => {
+      s.pitch = pitch;
+      s.vel.y = -sink;
+      for (let i = 0; i < ticks; i++) s.reactions.step(s, dt);
+      return s.reactions.current;
+    };
+    assert.equal(sample(-0.06, 6), "neutral");
+    assert.equal(sample(-0.25, 15), "scared");
+    assert.equal(sample(-0.22, 15, 90), "scared");
+    assert.equal(sample(-0.56, 32), "terrified");
+    assert.equal(sample(-0.49, 32, 90), "terrified");
+    assert.equal(sample(0, 0, 20), "terrified");
+    assert.equal(sample(0, 0, 60), "neutral");
+    s.trigger("Crosswind gust");
+    assert.equal(sample(0, 0), "scared");
+    s.time += 4;
+    assert.equal(sample(0, 0, 90), "neutral");
+    s.trigger("Engine failure");
+    assert.equal(sample(0, 0), "scared");
+    assert.equal(sample(-0.3, 17), "terrified");
+    s.cabinCrash = true;
+    assert.equal(sample(0, 0), "still");
+    s.reset();
+    assert.equal(s.reactions.face(0), "neutral");
+  } finally {
+    s.dispose();
+  }
+});
+
+test("only continuously submerged occupants of a water wreck react", () => {
+  const s = new FlightSim(fleet[0], 3);
+  try {
+    s.pos.y = 2;
+    s.vel.set(0, -5, -1);
+    s.throttle = 0;
+    for (let i = 0; i < 180; i++) s.step([]);
+    assert(s.waterWreck);
+    const r = s.reactions;
+    assert.equal(r.face(1), "still");
+    for (let i = 0; i < 90; i++) r.immerse(1, 1, dt);
+    r.immerse(1, -0.1, dt);
+    for (let i = 0; i < 90; i++) r.immerse(1, 1, dt);
+    assert.equal(r.face(1), "still");
+    for (let i = 0; i < 50; i++) r.immerse(1, 1, dt);
+    assert.equal(r.face(1), "drowning");
+    assert.equal(r.face(0), "still");
+    r.immerse(1, -0.1, dt);
+    assert.equal(r.face(1), "still");
+    s.reset();
+    s.pos.y = 1.8;
+    s.vel.set(0, -1, -10);
+    s.throttle = 0;
+    for (let i = 0; i < 180; i++) s.step([]);
+    assert(s.waterWreck && s.reactions.safeDitch);
+    assert.equal(s.reactions.face(1), "neutral");
+  } finally {
+    s.dispose();
+  }
+});

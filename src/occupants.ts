@@ -1,4 +1,5 @@
 import * as T from "three";
+import { expressions as faces, type Reactions } from "./reactions";
 import type { Deck } from "./interior";
 
 const V = T.Vector3;
@@ -62,7 +63,7 @@ export type Shape = {
   matrix: T.Matrix4;
   color: number;
   surface?: "head" | "fabric" | "hair";
-  face?: number;
+  person?: number;
   style?: number;
   garment?: number;
 };
@@ -134,7 +135,7 @@ export function figure(
   });
   ball(0, skin, 0, 0.483, -0.009, 0.051, 0.099, 0.055);
   ball(1, skin, 0, 0.625, -0.032, 0.089, 0.122, 0.104);
-  Object.assign(shapes[shapes.length - 1], { surface: "head", face });
+  Object.assign(shapes[shapes.length - 1], { surface: "head", person: id });
   ball(1, hair, 0, 0.625, -0.032, 0.089, 0.122, 0.104);
   shapes[shapes.length - 1].style = style;
   if (style === 1) ball(1, hair, 0, 0.682, 0.08, 0.052, 0.049, 0.047);
@@ -227,37 +228,74 @@ export function figure(
 // Transparent ink leaves each instance's skin color visible beneath the features.
 function expressions() {
   const canvas = document.createElement("canvas");
-  canvas.width = 1024;
+  canvas.width = 256 * faces.length;
   canvas.height = 256;
   const ctx = canvas.getContext("2d")!;
   ctx.lineCap = "round";
-  for (let i = 0; i < 4; i++) {
+  function oval(x: number, y: number, w: number, h: number, color: string) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(x, y, w, h, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const ink = "#281922";
+  for (const [i, mood] of faces.entries()) {
     ctx.setTransform(1, 0, 0, 1, 128 + i * 256, 128);
+    const afraid = mood === "scared" || mood === "terrified";
+    const gasping = mood === "drowning";
+    const wide = mood === "terrified";
+    ctx.strokeStyle = ink;
     for (const side of [-1, 1]) {
       ctx.save();
       ctx.scale(side, 1);
-      ctx.fillStyle = "#241c22";
+      ctx.lineWidth = 7;
+      if (mood === "still") {
+        ctx.beginPath();
+        ctx.moveTo(31, -10);
+        ctx.lineTo(61, 16);
+        ctx.moveTo(61, -10);
+        ctx.lineTo(31, 16);
+        ctx.stroke();
+      } else if (gasping) {
+        ctx.beginPath();
+        ctx.moveTo(28, 2);
+        ctx.quadraticCurveTo(46, -14, 64, 2);
+        ctx.lineTo(40, 9);
+        ctx.stroke();
+      } else {
+        if (afraid) oval(46, 1, wide ? 21 : 16, wide ? 23 : 16, "#fff8ea");
+        oval(46, 1, wide ? 7 : 9, afraid ? 10 : 12, ink);
+        oval(43, -3, 3, 3, "#fff8ea");
+      }
       ctx.beginPath();
-      ctx.ellipse(46, 1, 8, i === 2 ? 9 : 12, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#fff2d9";
-      ctx.beginPath();
-      ctx.arc(46 - side * 2, -3, 2.6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "#342326";
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.moveTo(29, [-20, -24, -18, -27][i]);
-      ctx.quadraticCurveTo(44, -31, 62, -21);
+      ctx.moveTo(26, [-23, -40, -51, -18, -30][i]);
+      ctx.quadraticCurveTo(43, afraid ? -44 : -27, 65, afraid ? -23 : -18);
       ctx.stroke();
       ctx.restore();
     }
-    ctx.strokeStyle = "#552927";
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(-21, 52);
-    ctx.quadraticCurveTo(0, [54, 65, 60, 48][i], 21, 51);
-    ctx.stroke();
+    if (wide || gasping) {
+      oval(0, 54, wide ? 30 : 16, wide ? 32 : 21, ink);
+      oval(0, wide ? 71 : 65, wide ? 19 : 9, 7, "#be6163");
+      if (gasping) {
+        ctx.strokeStyle = "#c3f3ff";
+        ctx.lineWidth = 4;
+        for (const [x, y, r] of [
+          [23, 44, 8],
+          [36, 28, 5],
+          [54, 19, 8],
+        ]) {
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(-23, 52);
+      ctx.quadraticCurveTo(0, afraid ? 24 : mood === "still" ? 52 : 57, 23, 52);
+      if (afraid) ctx.quadraticCurveTo(0, 57, -23, 52);
+      ctx.stroke();
+    }
   }
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace = T.SRGBColorSpace;
@@ -388,10 +426,7 @@ function surfaceMesh(shapes: Shape[], detail: boolean) {
       material.map = atlas;
       geometry.setAttribute(
         "tile",
-        new T.InstancedBufferAttribute(
-          new Float32Array(shapes.map((s) => s.face!)),
-          1,
-        ),
+        new T.InstancedBufferAttribute(new Float32Array(shapes.length), 1),
       );
       material.onBeforeCompile = (shader) => {
         shader.vertexShader =
@@ -400,7 +435,7 @@ function surfaceMesh(shapes: Shape[], detail: boolean) {
             "#include <begin_vertex>",
             `
           #include <begin_vertex>
-          portrait.xy=vec2((mod(tile,4.)+0.5-position.x*0.48)/4.,0.5+position.y*0.48);
+          portrait.xy=vec2((tile+0.5-position.x*0.48)/${faces.length}.,0.5+position.y*0.48);
           portrait.z=smoothstep(0.2,0.6,-position.z);
         `,
           );
@@ -442,6 +477,7 @@ function surfaceMesh(shapes: Shape[], detail: boolean) {
     textile(material, geometry, shapes);
   if (kind) geometry.computeVertexNormals();
   const mesh = new T.InstancedMesh(geometry, material, shapes.length);
+  if (head) mesh.userData.people = shapes.map((s) => s.person);
   shapes.forEach(({ matrix, color }, i) => {
     mesh.setMatrixAt(i, matrix);
     mesh.setColorAt(i, new T.Color(color));
@@ -471,4 +507,21 @@ export function crowd(shapes: Shape[], detail: boolean) {
   const group = new T.Group();
   for (const { mesh } of batches(shapes, detail)) group.add(mesh);
   return group;
+}
+
+export function updateFaces(root: T.Object3D, reactions: Reactions) {
+  root.traverse((mesh) => {
+    const ids: number[] | undefined = mesh.userData.people;
+    if (!ids || !(mesh instanceof T.InstancedMesh)) return;
+    const tile = mesh.geometry.getAttribute("tile");
+    if (!tile) return;
+    let changed = false;
+    for (const [i, id] of ids.entries()) {
+      const value = faces.indexOf(reactions.face(id));
+      if (tile.getX(i) === value) continue;
+      tile.setX(i, value);
+      changed = true;
+    }
+    if (changed) tile.needsUpdate = true;
+  });
 }

@@ -12,6 +12,7 @@ import * as T from "three";
 import { factoryLivery, fleet } from "./fleet";
 import { height, sky, world } from "./world";
 import { layout, Walker } from "./interior";
+import { updateFaces } from "./occupants";
 import { buildDeck } from "./deck";
 import { Sim, dt, clamp, type EmergencyAction } from "./sim";
 import { extent } from "./terrain";
@@ -85,9 +86,6 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       sim.parts[3].loose
     );
   }
-  function terminalCrash() {
-    return sim.parts[0].loose || sim.cabinCrash || sim.player?.grounded === true;
-  }
   let brushColor = "#e13b45",
     brushSize = 0.05;
   camera.rotation.order = "YXZ";
@@ -158,7 +156,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       const historical = mission(sim.map);
       return (
         !game.replay &&
-        !terminalCrash() &&
+        !sim.terminalCrash &&
         (!game.walking || sim.inCabin || (!historical && sim.events.size > 0)) &&
         (!historical || !damagedDeck())
       );
@@ -738,7 +736,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       }
       // A wing strike can leave the aircraft flyable. Wait for core breakup
       // or for the player's fall to end.
-      const crashed = terminalCrash();
+      const crashed = sim.terminalCrash;
       if (crashed || (c && damagedDeck())) leaveDeck();
       if (aboard && sim.player && !game.replay) {
         blur();
@@ -934,6 +932,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     flash.position.copy(sim.pos);
     flash.intensity = sim.burst * 7800;
     sim.drawFx();
+    if (interior) updateFaces(interior, sim.reactions);
     sim.env.updateTraffic?.(sim.time);
     if (sim.livery) {
       // A skin decal cannot follow torn or deformed geometry.
