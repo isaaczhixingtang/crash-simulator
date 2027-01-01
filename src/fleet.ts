@@ -57,6 +57,7 @@ const rows: [
   ["Lockheed L-1011 TriStar", 54.2, 47.3, 5.97, 3, 70, 249, "Commercial", 0.29],
   ["Boeing 727", 46.7, 32.9, 3.76, 3, 67, 247, "Commercial", 0.34],
   ["Ilyushin Il-62", 53.12, 43.2, 3.75, 4, 72, 250, "Commercial", 0.35],
+  ["Ilyushin Il-76", 46.59, 50.5, 4.8, 4, 67, 235, "Cargo", 0.33],
 ];
 export const fleet = rows.map(
   ([name, l, w, d, n, stall, max, type, sweep], id) => ({
@@ -65,6 +66,7 @@ export const fleet = rows.map(
     l,
     w,
     r: d / 2,
+    groundHeight: (d / 2) * (id === 27 ? 1.58 : 2.7),
     n,
     stall,
     max,
@@ -186,6 +188,7 @@ const factoryPaint = [
   [0xf1ede6, 0x007e85, 0xd6ad62],
   [0xeceff2, 0xa52b38, 0x243865],
   [0xf6f4ea, 0x145098, 0xd23e32],
+  [0xe2e7eb, 0xa2afba, 0x516573],
 ];
 
 export function factoryLivery(id: number): Livery {
@@ -200,7 +203,8 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
     jet = p.type === "Military" && id !== 12,
     prop = [13, 17, 18, 21].includes(id),
     small = id === 17 || id === 18,
-    high = [13, 14, 15, 17].includes(id),
+    il76 = id === 27,
+    high = il76 || [13, 14, 15, 17].includes(id),
     il62 = id === 26,
     rear = il62 || [12, 19, 20, 25].includes(id),
     delta = id === 7;
@@ -254,28 +258,35 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
     parent: number,
     side = 0,
     fractureNeighbors: readonly number[] = [],
-    enginePivot?: number[],
+    partPivot?: number[],
     rotor?: T.Mesh,
   ) {
     // Trijets share the transport layout, with an extra tail engine before the gear.
     const slot = parts.length;
-    const [x, y, z, radius] =
-      enginePivot ??
-      (n === 3
-        ? aircraftCollision[0][kind === "gear" ? slot - 1 : slot].map(
-            (v, i) =>
-              v *
-              (i === 2
-                ? l / 39.5
-                : i === 0 && kind !== "gear"
-                  ? w / 35.8
-                  : r / 1.88),
-          )
-        : aircraftCollision[id][slot]);
-    const home = new V(x, y, z);
     const mesh = batch(group, true);
     mesh.geometry.computeBoundingBox();
-    const size = mesh.geometry.boundingBox!.getSize(new V());
+    const bounds = mesh.geometry.boundingBox!;
+    const size = bounds.getSize(new V());
+    // Use the finished Il-76 meshes for collision centers except at explicit engine and gear pivots.
+    const [x, y, z, radius] =
+      partPivot ??
+      (il76
+        ? [
+            ...bounds.getCenter(new V()).toArray(),
+            Math.min(size.x, size.y, size.z) / 2,
+          ]
+        : n === 3
+          ? aircraftCollision[0][kind === "gear" ? slot - 1 : slot].map(
+              (v, i) =>
+                v *
+                (i === 2
+                  ? l / 39.5
+                  : i === 0 && kind !== "gear"
+                    ? w / 35.8
+                    : r / 1.88),
+            )
+          : aircraftCollision[id][slot]);
+    const home = new V(x, y, z);
     mesh.geometry.translate(-x, -y, -z);
     mesh.position.copy(home);
     if (rotor) {
@@ -314,7 +325,9 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
   const tools = () => {
     const { put, box, tube } = builder(group);
     const skin =
-      p.type === "Military" || id === 13 || id === 14 ? "matte" : "paint";
+      p.type === "Military" || il76 || id === 13 || id === 14
+        ? "matte"
+        : "paint";
     return {
       put: (
         g: T.BufferGeometry,
@@ -358,7 +371,7 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
     const v = T.MathUtils.clamp(t, 0, 1);
     return v * v * (3 - 2 * v);
   };
-  const transport = [13, 14, 15].includes(id);
+  const transport = il76 || [13, 14, 15].includes(id);
   const airliner = !delta && !jet && !small && id !== 21 && id !== 12;
   const noseStart = delta ? -0.24 : small || id === 21 ? -0.39 : -0.36;
   const tailStart = delta ? 0.38 : transport ? 0.23 : 0.29;
@@ -622,8 +635,39 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
         }
       }
 
+      if (il76 && i === 1) {
+        // Framed navigator windows wrap around the underside of the radome.
+        panel(
+          -0.5,
+          -0.492,
+          band(0, Math.PI),
+          blue,
+          0.012,
+          "matte",
+          24,
+          8,
+          side,
+        );
+        for (let row = 0; row < 2; row++) {
+          const start = -0.491 + row * 0.021;
+          for (let pane = 0; pane < 4; pane++) {
+            const angle = Math.PI - (pane + 0.5) * 0.35;
+            glazing(start, start + 0.02, angle, 0.17, -0.035 * pane);
+          }
+        }
+      }
+      if (il76 && i === 0) {
+        const fairing = put(
+          new T.SphereGeometry(1, 24, 16),
+          blue,
+          side * r * 0.91,
+          -r * 0.61,
+          l * 0.025,
+        );
+        fairing.scale.set(r * 0.47, r * 0.42, l * 0.114);
+      }
       if (!jet && id !== 12) {
-        const militaryCargo = id === 13 || id === 14;
+        const militaryCargo = il76 || id === 13 || id === 14;
         if (!militaryCargo && (!custom || custom.pattern === "Factory")) {
           const width = small || id === 21 ? 0.3 : delta ? 0.081 : 0.52;
           const end = small ? 0.35 : 0.43;
@@ -936,7 +980,7 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
       );
     return shell;
   }
-  const wy = high ? 0.7 * r : jet ? 0 : -0.55 * r;
+  const wy = il76 ? 0.92 * r : high ? 0.7 * r : jet ? 0 : -0.55 * r;
   const pos = (f: number) =>
     l * ((delta ? 0.017 : -0.035) + sweep * f * (delta ? 0.74 : 0.62));
   const chord = (f: number) => {
@@ -955,7 +999,17 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
   const tipForm = [0, 1, 2, 3, 5, 6, 19, 20, 23].includes(id);
   const rake = [4, 16].includes(id);
   const dihedral = (f: number) =>
-    r * f * (id === 4 ? 1.48 : transport ? -0.29 : id === 12 ? 0.46 : 0.78);
+    r *
+    f *
+    (il76
+      ? -0.72
+      : id === 4
+        ? 1.48
+        : transport
+          ? -0.29
+          : id === 12
+            ? 0.46
+            : 0.78);
   for (const s of [-1, 1]) {
     let parent = 0;
     const wing = (f: number): Station => {
@@ -1080,11 +1134,13 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
         ]);
     }
     const twin = [9, 10, 11, 12, 15].includes(id);
-    const ty = il62
-      ? r * 3.72
-      : [14, 19, 20, 25].includes(id)
-        ? r * 3.23
-        : r * 0.39;
+    const ty = il76
+      ? r * 4.49
+      : il62
+        ? r * 3.72
+        : [14, 19, 20, 25].includes(id)
+          ? r * 3.23
+          : r * 0.39;
     // Concorde's split elevons share the original stabilizer damage slots.
     const stabilizerSkin = foil(
       (f) =>
@@ -1098,8 +1154,10 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
             ]
           : [
               s * w * (id === 12 ? 0.235 : 0.191) * f,
-              ty + r * 0.39 * f,
-              l * ((il62 ? 0.457 : id === 25 ? 0.463 : 0.393) + 0.073 * f),
+              ty + r * (il76 ? -0.27 : 0.39) * f,
+              l *
+                ((il76 ? 0.471 : il62 ? 0.457 : id === 25 ? 0.463 : 0.393) +
+                  0.073 * f),
               l * (0.128 - 0.092 * f),
               r * (0.23 - 0.164 * f),
             ],
@@ -1128,15 +1186,17 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
         : 0;
       const h =
         r *
-        (id === 25
-          ? 3.42
-          : n === 3
-            ? 4.15
-            : id === 14
-              ? 3.48
-              : twin
-                ? 2.33
-                : 3.45);
+        (il76
+          ? 4.28
+          : id === 25
+            ? 3.42
+            : n === 3
+              ? 4.15
+              : id === 14
+                ? 3.48
+                : twin
+                  ? 2.33
+                  : 3.45);
       const fin = (f: number): Station => [
         x + (id === 10 || id === 11 ? s * r * 1.04 * f : 0),
         r * 0.31 + h * f,
@@ -1150,6 +1210,7 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
         id !== 12 &&
         id !== 13 &&
         id !== 14 &&
+        !il76 &&
         (!custom || custom.pattern !== "None")
       ) {
         for (const face of [-1, 1]) {
@@ -1204,7 +1265,7 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
       const centerline = n === 3 && k === 1;
       if (centerline && s < 0) continue;
       const duct = centerline && (id === 24 || id === 25);
-      const f = 0.327 + 0.237 * k;
+      const f = il76 ? 0.32 + 0.21 * k : 0.327 + 0.237 * k;
       const x = centerline
         ? 0
         : small
@@ -1275,7 +1336,7 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
         result.position.set(cx, cy, 0);
         return result;
       }
-      const axialScale = il62 ? 1.95 : 1;
+      const axialScale = il62 ? 1.95 : il76 ? 1.42 : 1;
       function nacelle(
         profile: [number, number][],
         color: number,
@@ -1709,17 +1770,18 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
         parent,
         centerline ? 0 : s,
         mountNeighbors,
-        n === 3 ? [x, y, z, a] : undefined,
+        n === 3 || il76 ? [x, y, z, a] : undefined,
         rotor,
       );
     }
   }
   for (const s of [0, 1, -1]) {
     const { put } = tools();
-    const x = s * r * (small ? 1.79 : 1.75);
+    const x = s * r * (il76 ? 1.12 : small ? 1.79 : 1.75);
     const z = l * (s ? 0.069 : -0.32);
-    const axleY = -2.42 * r;
-    const wheel = r * (small ? 0.258 : s ? 0.28 : 0.238);
+    const wheel =
+      r * (il76 ? (s ? 0.26 : 0.23) : small ? 0.258 : s ? 0.28 : 0.238);
+    const axleY = il76 ? wheel - p.groundHeight : -2.42 * r;
     const strut = (
       from: T.Vector3,
       to: T.Vector3,
@@ -1756,7 +1818,7 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
     );
     const bogies = s && [3, 15].includes(id) ? 3 : s && l > 45 ? 2 : 1;
     let outerTire: (typeof parts)[number]["outerTire"];
-    const tires = small ? [0] : [-1, 1];
+    const tires = il76 ? [-3, -1, 1, 3] : small ? [0] : [-1, 1];
     for (let j = 0; j < bogies; j++) {
       const wz = z + 0.58 * r * j;
       if (bogies > 1)
@@ -1768,7 +1830,7 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
           "steel",
         );
       for (const b of tires) {
-        const tx = x + b * r * 0.135;
+        const tx = x + b * (il76 ? wheel * 0.42 : r * 0.135);
         const rim = (
           profile: [number, number][],
           color: number,
@@ -1789,7 +1851,12 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
             finish,
           );
           mesh.rotation.z = -Math.PI / 2;
-          if (s && !j && (small || b === s) && finish === "rubber") {
+          if (
+            s &&
+            !j &&
+            (small || b === s * (il76 ? 3 : 1)) &&
+            finish === "rubber"
+          ) {
             // batch() concatenates the gear meshes in construction order.
             let start = 0;
             for (const child of group.children) {
@@ -1845,7 +1912,16 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
         );
       }
     }
-    const gear = parts[finish("gear", s ? 0 : 2, s)];
+    const gear =
+      parts[
+        finish(
+          "gear",
+          s ? 0 : 2,
+          s,
+          [],
+          il76 ? [x, -r * 0.99, z, wheel] : undefined,
+        )
+      ];
     if (outerTire) {
       outerTire.center.sub(gear.home);
       gear.outerTire = outerTire;

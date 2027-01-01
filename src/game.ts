@@ -827,7 +827,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     previewKey = view;
     const scale = Math.max(p.l, p.w);
     if (!play) {
-      sim.pos.set(0, height(sim.map, 0, 0) + 2.7 * p.r + 0.055, 0);
+      sim.pos.set(0, height(sim.map, 0, 0) + p.groundHeight + 0.055, 0);
       for (const q of sim.parts) {
         q.mesh.visible = true;
         q.mesh.position.copy(q.home).add(sim.pos);

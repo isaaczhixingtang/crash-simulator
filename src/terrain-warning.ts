@@ -12,7 +12,7 @@ export function terrainWarning(sim: Sim): TerrainWarning | undefined {
 
   const { map, p, pos, vel } = sim;
   const floor = height(map, pos.x, pos.z);
-  const clearance = pos.y - floor - 2.7 * p.r;
+  const clearance = pos.y - floor - p.groundHeight;
   const landing =
     sim.gear &&
     sim.parts.filter((q) => q.kind === "gear" && !q.loose).length >= 2 &&

@@ -32,7 +32,7 @@ class Sim extends FlightSim {
 }
 const airport = world(0);
 test("airport starts and resets stationary with gear down; powered rotors stop on failure", () => {
-  for (const id of [0, 2, 13, 17, 21, 26]) {
+  for (const id of [0, 2, 13, 17, 21, 26, 27]) {
     const s = new FlightSim(fleet[id], 0, airport);
     assert.equal(s.pos.z, 1900);
     assert.equal(s.vel.length(), 0);
@@ -112,8 +112,8 @@ test("partial tail damage and Concorde avoid conventional tail instability", () 
     s.dispose();
   }
 });
-test("27 unique aircraft launch level with correct engine and gear counts, then climb", () => {
-  assert.equal(new Set(fleet.map((a) => a.name)).size, 27);
+test("28 unique aircraft launch level with correct engine and gear counts, then climb", () => {
+  assert.equal(new Set(fleet.map((a) => a.name)).size, 28);
   for (const p of fleet) {
     const s = new Sim(p, 0, airport);
     assert.equal(
@@ -1442,6 +1442,42 @@ test("landing gear doors, extension, reversal, jam and reset", () => {
     assert.equal(s.gearProgress, 1);
     s.dispose();
   }
+});
+
+test("Il-76 cargo gear contacts the runway and each turbofan detaches independently", () => {
+  const p = fleet[27];
+  assert.equal(p.name, "Ilyushin Il-76");
+  assert.equal(p.type, "Cargo");
+  const deck = layout(p);
+  assert(deck.cargo && deck.rows.length > 0);
+  const s = new FlightSim(p, 0, airport);
+  for (const gear of s.parts.filter((q) => q.kind === "gear")) {
+    const gap = groundCorrection(
+      0,
+      gear.mesh.geometry,
+      gear.mesh.position,
+      gear.mesh.quaternion,
+    );
+    assert(Math.abs(gap) < 0.01);
+  }
+  const engines = s.parts.filter((q) => q.kind === "engine");
+  assert.equal(new Set(engines.map((q) => q.home.x)).size, 4);
+  for (const engine of engines) {
+    const wing = s.parts[engine.parent];
+    assert(wing.kind === "wing" && wing.side === engine.side);
+    assert(engine.home.y < wing.home.y && engine.rotor);
+    s.hit(engine, 31);
+    assert(engine.loose && s.runningEngines === 3);
+    assert(engines.every((other) => other === engine || other.hp === 1));
+    s.reset();
+  }
+  for (let i = 0; i < 1100; i++) s.step(["w"]);
+  assert(s.ground && -s.vel.z > p.stall);
+  for (let i = 0; i < 50; i++) s.step(["w", "arrowdown"]);
+  s.step(["g"]);
+  for (let i = 0; i < 350; i++) s.step([]);
+  assert(!s.ground && s.pos.y > 50 && s.gearProgress === 0);
+  s.dispose();
 });
 
 test("Il-62 rotates from the runway, retracts gear and loses each aft engine independently", () => {

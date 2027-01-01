@@ -1075,7 +1075,7 @@ export class Sim {
     }
     this.vel.set(0, 0, -this.p.stall * 1.72);
     if (this.map === 0 && !mission(this.map)) {
-      this.pos.set(0, this.p.r * 2.7, 1900);
+      this.pos.set(0, this.p.groundHeight, 1900);
       this.vel.set(0, 0, 0);
       this.throttle = 0;
       this.gear = true;
@@ -1111,7 +1111,13 @@ export class Sim {
       hinge.visible = true;
       hinge.position
         .copy(part.home)
-        .add(new V(side * this.p.r * 0.46, this.p.r * 0.95, 0))
+        .add(
+          new V(
+            side * this.p.r * 0.46,
+            this.p.r * (this.p.id === 27 ? 0.3 : 0.95),
+            0,
+          ),
+        )
         .add(this.pos);
       hinge.rotation.set(0, 0, 0);
     }
@@ -2565,7 +2571,7 @@ export class Sim {
       !skid &&
       !this.controlsLost &&
       supported &&
-      this.pos.y <= floor + p.r * 2.7 &&
+      this.pos.y <= floor + p.groundHeight &&
       this.vel.y >= -12 &&
       this.vel.y <= 0.05 &&
       Math.abs(this.roll) < 0.13 &&
@@ -2582,7 +2588,7 @@ export class Sim {
         noseGear.mesh.visible = true;
         this.hit(noseGear, -this.vel.y * 1.8 + speed * 0.07);
       }
-      this.pos.y = floor + p.r * 2.7;
+      this.pos.y = floor + p.groundHeight;
       this.vel.y = 0;
       this.ground = true;
       if (!this.touchdown) this.touchdown = this.time;
@@ -2593,7 +2599,7 @@ export class Sim {
       hinge.visible = !part.loose && !this.parts[part.parent].loose;
       hinge.position
         .copy(part.home)
-        .add(new V(side * p.r * 0.46, p.r * 0.95, 0))
+        .add(new V(side * p.r * 0.46, p.r * (p.id === 27 ? 0.3 : 0.95), 0))
         .applyQuaternion(rot)
         .add(this.pos);
       hinge.quaternion.copy(rot);
