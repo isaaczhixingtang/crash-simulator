@@ -1,0 +1,31 @@
+[browser] full ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version) accelerated
+tick 0 neutral
+{ deck: 363, exposed: 0 }
+tick 92 scared
+{ deck: 363, exposed: 0 }
+tick 208 terrified
+{ deck: 363, exposed: 0 }
+tick 388 still
+{ deck: 363, exposed: 0 }
+tick 1444 drowning
+{ deck: 363, exposed: 182 }
+PASS flight, both seated LODs and exposed occupants
+PASS reset and replay of identical inputs [ 'neutral', 'scared', 'terrified', 'still', 'drowning' ]
+
+Instrumented game build, local Playwright routing. The harness advances the initialization frame before clicking Start flight.
+[browser] quick ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version) accelerated
+PASS game started from hangar
+PASS ordinary descent
+PASS gust
+PASS camera change preserves scared faces
+PASS gust expired and faces settled
+PASS replay restored emergency
+PASS restart cleared reaction
+PASS safe ditch
+PASS safe ditch remains exempt after sinking
+PASS glazing retained on separated nose
+PASS released captain
+PASS released heads show terror before terminal impact
+PASS terminal impact still faces
+
+Capture uses a separate inspection camera for the first officer alongside the simulator exterior. The game camera is unchanged. Frame sampling accelerates flooding. FFmpeg decoded 210 frames at 18 fps.

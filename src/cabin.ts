@@ -3,6 +3,8 @@ import { V, type model, type Plane } from "./fleet";
 import { dispose } from "./dispose";
 import { cabinSection, layout } from "./interior";
 import { batches, figure, stations, type Shape } from "./occupants";
+import type { Reactions } from "./reactions";
+import { floodSurface } from "./water";
 import { Ragdoll } from "./ragdoll";
 type Part = ReturnType<typeof model>[number];
 type Person = {
@@ -292,6 +294,35 @@ export class Cabin {
           .multiplyScalar(1 - 7 * dt);
         h.pos.addScaledVector(h.velocity, dt);
       }
+    }
+  }
+  checkImmersion(
+    reactions: Reactions,
+    dt: number,
+    flooding: ReadonlyMap<Part, { level: number }>,
+    radius: number,
+  ) {
+    const head = new V();
+    for (const h of this.people) {
+      const part = h.part;
+      if (h.body) {
+        reactions.immerse(h.id, -h.body.points[2].y, dt);
+        continue;
+      }
+      const section = flooding.get(part);
+      if (!section) continue;
+      head
+        .set(0, 0.625, -0.032)
+        .multiplyScalar(this.scale)
+        .add(h.seat)
+        .applyQuaternion(part.mesh.quaternion)
+        .add(part.mesh.position);
+      const surface = floodSurface(
+        part.mesh.position.y,
+        Math.min(radius, part.radius),
+        section.level,
+      );
+      reactions.immerse(h.id, surface - head.y, dt);
     }
   }
   draw() {

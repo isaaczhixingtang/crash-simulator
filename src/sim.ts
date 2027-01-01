@@ -1,8 +1,10 @@
 import { loadLivery, type Livery } from "./livery";
+import { Reactions } from "./reactions";
+import { updateFaces } from "./occupants";
 import { Cabin } from "./cabin";
 import { AirContact, intercept } from "./midair";
 import { mission } from "./history";
-import { activate, configure } from "./recovery";
+import { activate, configure, ditchingResult } from "./recovery";
 import { fractureGeometry } from "./fracture";
 import { airflow, buckle, tear } from "./wreckage";
 import { plume } from "./effects";
@@ -21,7 +23,7 @@ import {
   type ContactSurface,
   type SurfaceContact,
 } from "./structure-contact";
-import { cabinWater, floodRate, seabed, waterDamageScale } from "./water";
+import { cabinWater, floodRate, floodSurface, seabed, waterDamageScale } from "./water";
 import { dispose } from "./dispose";
 export const emergencies = [
   "Wing break",
@@ -170,6 +172,10 @@ export class Sim {
   get player() {
     if (this.inCabin) return;
     return mission(this.map) ? undefined : this.cabin?.people[0].body;
+  }
+  reactions = new Reactions();
+  get terminalCrash() {
+    return this.parts[0].loose || this.cabinCrash || this.player?.grounded === true;
   }
   get waterWreck() {
     return this.map === 3 && this.water && this.parts[0].loose;
@@ -891,6 +897,7 @@ export class Sim {
     this.flooding.clear();
     this.wetParts.clear();
     this.openWaterSections.clear();
+    this.reactions = new Reactions();
     this.ditched = false;
     this.waterBreakup = undefined;
     this.filmFrame = -1;
@@ -1041,12 +1048,12 @@ export class Sim {
         (part.fractureMask >> 1) & 1,
       );
       fill.position.copy(part.mesh.position);
-      fill.position.y = Math.min(
-        -0.02,
-        fill.position.y + (level * 2 - 1) * Math.min(this.p.r, part.radius) * 0.78,
-      );
+      fill.position.y = floodSurface(fill.position.y, Math.min(this.p.r, part.radius), level);
     }
-    this.cabin?.draw();
+    if (this.cabin) {
+      this.cabin.draw();
+      updateFaces(this.cabin.root, this.reactions);
+    }
     for (const { aircraft } of this.encounters) aircraft.drawFx();
     this.fragments.draw();
     const obj = this.effectTransform,
@@ -2488,13 +2495,16 @@ export class Sim {
                   : exposed
                     ? 0.3
                     : 0.24));
-        if (water && this.map === 3 && this.filmFrame < 0)
-          this.waterBreakup ??=
+        if (water && this.map === 3 && this.filmFrame < 0 && !this.waterBreakup) {
+          // Capture approach conditions before the first water impulse slows the hull.
+          this.reactions.safeDitch = ditchingResult(this, this.vel.y) === "Safe ditching";
+          this.waterBreakup =
             this.throttle < 0.2
               ? "limited"
               : this.throttle <= 0.4
                 ? "heavy"
                 : "unlimited";
+        }
         if (force > 2) {
           const point =
             contact?.point ??
@@ -2651,6 +2661,9 @@ export class Sim {
       this.cabin!.releasePlayer(this.vel, dt);
     }
     this.cabin?.step(dt, this.vel, this.map);
+    this.reactions.step(this, dt);
+    if (this.waterWreck && !this.reactions.safeDitch)
+      this.cabin?.checkImmersion(this.reactions, dt, this.flooding, this.p.r);
     this.hinges.step(this.map, dt, this.vel, this.fragments, () => this.rand());
     this.fragments.step(this.map, dt);
     if (this.parts[0].loose) {

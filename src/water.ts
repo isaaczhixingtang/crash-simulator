@@ -9,6 +9,10 @@ export function waterDamageScale(speed: number, force: number) {
   return 0.7 + 0.1 * (speedLoad * 0.45 + contactLoad * 0.55);
 }
 
+export function floodSurface(y: number, radius: number, level: number) {
+  return Math.min(-0.02, y + (level * 2 - 1) * radius * 0.78);
+}
+
 export function floodRate(damage: number, openEnds: number) {
   return 0.058 + 0.077 * T.MathUtils.clamp(damage, 0, 1) + 0.023 * openEnds;
 }
