@@ -19,6 +19,12 @@ export type Livery = {
 };
 
 export const presets: Record<string, Omit<Livery, "strokes">> = {
+  "No livery": {
+    base: "#f1f2f0",
+    primary: "#f1f2f0",
+    accent: "#f1f2f0",
+    pattern: "None",
+  },
   Classic: {
     base: "#e8edf1",
     primary: "#234480",
