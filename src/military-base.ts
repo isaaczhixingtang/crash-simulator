@@ -1,18 +1,20 @@
 import * as T from "three";
 import { batch, builder, fleet, model, V } from "./fleet";
+import { combat, emplacement, aircraftHit, type Kind } from "./combat";
 import type { Sim } from "./sim";
 
 export const militaryMap = 4;
 
-// Each solid contributes its own box, leaving gaps around wings and turrets.
-function emplacement(mesh: T.Group) {
-  const bounds = new T.Box3();
-  const panels = mesh.children.map((child) => {
-    const shape = new T.Box3().setFromObject(child);
-    bounds.union(shape);
-    return { shape, broken: false };
-  });
-  return { bounds, panels, broken: false, strike: () => [] };
+function cannon() {
+  const group = new T.Group();
+  const { box, tube } = builder(group);
+  tube(0x424a3a, 0, 0.7, 0, 4, 4.5, 1.4, 12).rotation.x = 0;
+  box(0x73794d, 0, 2.2, 0, 5, 2.4, 4);
+  for (const side of [-1, 1]) {
+    box(0x363f32, side * 1.7, 3, 0, 1, 3, 4);
+    tube(0x242a27, side, 4.7, 3, 0.32, 0.32, 8).rotation.x += 0.42;
+  }
+  return group;
 }
 
 function tank() {
@@ -36,8 +38,13 @@ function tank() {
   box(0x485337, 0, 1.27, 0, 3.5, 1.5, 7.9);
   box(0x7d8150, 0, 2.47, 0.3, 3.4, 1.18, 4.3);
   box(0x343c30, 0, 3.15, -0.35, 1.5, 0.23, 1.4);
-  tube(0x505836, 0, 2.6, 4.4, 0.19, 0.19, 4.2);
-  tube(0x292d24, 0, 2.6, 6.4, 0.27, 0.27, 0.64);
+  const gun = new T.Group();
+  gun.name = "Tank gun";
+  gun.position.y = 2.6;
+  const barrel = builder(gun).tube;
+  barrel(0x505836, 0, 0, 3.2, 0.19, 0.19, 6.4);
+  barrel(0x292d24, 0, 0, 6.4, 0.27, 0.27, 0.64);
+  group.add(gun);
   return group;
 }
 
@@ -81,19 +88,23 @@ function rocket() {
 export function militaryBase(root: T.Group, fixed: T.Group) {
   const { box } = builder(fixed);
   const vehicles: ReturnType<typeof emplacement>[] = [];
-  const pads: T.Vector3[] = [];
-  function park(
-    group: T.Group,
-    x: number,
-    y: number,
-    z: number,
-    fighter = false,
-  ) {
+  const pads: { point: T.Vector3; launcher: (typeof vehicles)[number] }[] = [];
+  function park(group: T.Group, x: number, y: number, z: number, kind: Kind) {
     group.position.set(x, y, z);
     group.updateMatrixWorld();
-    vehicles.push(emplacement(group));
-    if (fighter) root.add(group);
-    else root.add(batch(group));
+    const gun = group.getObjectByName("Tank gun");
+    gun?.removeFromParent();
+    const mesh = kind === "parked" ? group : batch(group);
+    const target = emplacement(group, mesh, kind);
+    if (gun) {
+      gun.position.add(group.position);
+      mesh.add(gun);
+      target.gun = gun;
+      target.aimGun();
+    }
+    vehicles.push(target);
+    root.add(mesh);
+    return target;
   }
   const jet = new T.Group();
   for (const part of model(fleet[10])) jet.add(part.mesh);
@@ -113,38 +124,46 @@ export function militaryBase(root: T.Group, fixed: T.Group) {
         b(0x88afba, -side * 25.4, 13, k * 8 + 2, 0.4, 2, 3.6);
       }
       b(0xffad26, -side * 25.5, 17, 0, 0.4, 0.7, 58);
-      park(hangar, x, 0, z);
+      park(hangar, x, 0, z, "hangar");
       for (const dz of [-22, 0, 22]) {
         box(0xffd251, side * 121, 0.044, z + dz, 47, 0.025, 0.34);
         box(0xffd251, side * 98, 0.044, z + dz, 0.34, 0.025, 12);
       }
       if (j % 2 === 0) {
         for (const dz of [-22, 0, 22])
-          park(jet.clone(), side * 111, clearance, z + dz, true);
-        for (const dz of [-14, 14]) park(tank(), side * 63, 0, z + dz);
+          park(jet.clone(), side * 111, clearance, z + dz, "parked");
+        for (const dz of [-14, 14]) park(tank(), side * 63, 0, z + dz, "tank");
       } else if (j === side * 3 || j === -side) {
         box(0x48505a, side * 79, 0.04, z, 24, 0.06, 24);
-        park(launcher(), side * 79, 0, z);
-        pads.push(new V(side * 79, 6.3, z));
+        const target = park(launcher(), side * 79, 0, z, "launcher");
+        pads.push({ point: new V(side * 79, 6.3, z), launcher: target });
+      } else {
+        park(cannon(), side * 83, 0, z, "cannon");
       }
     }
   }
+  const battle = combat(root, vehicles);
   const missile = rocket();
   root.add(missile);
   let ready = 0,
     age = 0;
   const velocity = new V();
   return {
+    ...battle,
     vehicles,
     missile,
     reset() {
+      battle.resetCombat();
       ready = age = 0;
       missile.visible = false;
     },
     step(sim: Sim, dt: number) {
+      battle.fire(sim, dt);
       if (!missile.visible) {
         if (sim.time < ready || sim.terminalCrash || sim.ground) return;
-        const pad = pads.find((p) => p.distanceTo(sim.pos) < 475);
+        const pad = pads.find(
+          (p) => !p.launcher.broken && p.point.distanceTo(sim.pos) < 475,
+        )?.point;
         if (!pad) return;
         missile.visible = true;
         missile.position.copy(pad);
@@ -169,36 +188,13 @@ export function militaryBase(root: T.Group, fixed: T.Group) {
         missile.visible = false;
         return;
       }
-      if (
-        missile.position.distanceTo(sim.pos) >
-        Math.max(sim.p.l, sim.p.w) + 12
-      )
-        return;
-      // Sweep in the aircraft's moving frame against the visible skin.
-      previous.addScaledVector(sim.vel, dt);
-      const delta = missile.position.clone().sub(previous);
-      const ray = new T.Raycaster(
-        previous,
-        delta.clone().normalize(),
-        0,
-        delta.length(),
-      );
-      const parts = sim.parts.filter((q) => !q.loose && q.mesh.visible);
-      for (const q of parts) q.mesh.updateMatrixWorld();
-      const hit = ray.intersectObjects(
-        parts.map((q) => q.mesh),
-        false,
-      )[0];
+      const hit = aircraftHit(sim, previous, missile.position, dt);
       if (!hit) return;
       missile.visible = false;
       sim.emit(hit.point, "fire", 55, 32);
       sim.emit(hit.point, "spark", 48, 44);
       sim.emit(hit.point, "smoke", 24, 16);
-      return {
-        part: parts.find((q) => q.mesh === hit.object)!,
-        point: hit.point,
-        normal: delta.normalize(),
-      };
+      return hit;
     },
   };
 }

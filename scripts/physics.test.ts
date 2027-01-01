@@ -2647,9 +2647,16 @@ test("Military Base launches and hits repeat after reset and misses expire", () 
   assert.equal(airport.base, undefined);
   const s = new FlightSim(fleet[0], 4);
   const missile = s.env.base!.missile;
+  // Isolate the missile's hit and evasion windows from earlier gun hits.
+  const missileOnly = () => {
+    s.reset();
+    for (const v of s.env.base!.vehicles)
+      if (v.kind === "tank" || v.kind === "patrol")
+        v.strike({ load: 100, point: v.bounds.min });
+  };
   try {
     const run = () => {
-      s.reset();
+      missileOnly();
       assert(!s.ground && !missile.visible && s.pos.z > 1000);
       let launch = 0;
       for (let i = 0; i < 650 && !s.impact; i++) {
@@ -2664,7 +2671,7 @@ test("Military Base launches and hits repeat after reset and misses expire", () 
       return [launch, s.impact, ...s.parts.map((q) => q.hp)];
     };
     assert.deepEqual(run(), run());
-    s.reset();
+    missileOnly();
     s.pos.z = 720;
     for (let i = 0; i < 182; i++) s.step([]);
     assert(missile.visible);
@@ -2678,6 +2685,105 @@ test("Military Base launches and hits repeat after reset and misses expire", () 
     assert(missile.visible);
     s.reset();
     assert(!missile.visible && !s.particles.length);
+  } finally {
+    s.dispose();
+  }
+});
+
+test("Military Base patrols, gun hits and ground destruction repeat after restart", () => {
+  const s = new FlightSim(fleet[0], 4);
+  const base = s.env.base!;
+  try {
+    const run = () => {
+      s.reset();
+      assert(base.shots.every((shot) => !shot.mesh.visible));
+      assert(base.vehicles.every((v) => !v.broken && v.mesh.visible));
+      assert(
+        [...s.env.objects, ...s.env.houses, ...s.env.towers].every(
+          (t) => !t.broken,
+        ),
+      );
+      const start = base.patrols[0].mesh.position.clone();
+      let jet = false,
+        tank = false;
+      for (let i = 0; i < 810; i++) {
+        s.step([]);
+        for (const shot of base.shots) {
+          if (!shot.mesh.visible || shot.target) continue;
+          if (shot.tank) tank = true;
+          else jet = true;
+        }
+        if (i === 150) {
+          assert(jet && !tank && !base.missile.visible);
+          assert(s.parts.some((q) => q.hp < 1));
+        }
+      }
+      assert(
+        jet && tank && start.distanceTo(base.patrols[0].mesh.position) > 100,
+      );
+      for (const kind of ["tank", "parked", "cannon", "launcher"])
+        assert(
+          base.vehicles.some(
+            (v) => v.kind === kind && v.broken && !v.mesh.visible,
+          ),
+          kind,
+        );
+      assert(s.env.towers.some((t) => t.broken));
+      assert(s.env.houses.some((h) => h.broken));
+      assert(s.env.objects.some((o) => o.tree?.snapped));
+      assert(s.terminalCrash);
+      return [
+        s.destroyed,
+        ...s.pos.toArray(),
+        ...s.parts.map((q) => q.hp),
+        ...base.vehicles.map((v) => v.hp),
+      ];
+    };
+    assert.deepEqual(run(), run());
+  } finally {
+    s.dispose();
+  }
+});
+
+test("Military Base tank fire damages the plane without jets or missiles", () => {
+  const s = new FlightSim(fleet[0], 4);
+  const base = s.env.base!;
+  try {
+    for (const v of base.vehicles)
+      if (v.kind === "patrol" || v.kind === "launcher")
+        v.strike({ load: 100, point: v.bounds.min });
+    for (let i = 0; i < 380; i++) {
+      s.step([]);
+      assert(!base.missile.visible);
+      assert(base.shots.every((shot) => !shot.mesh.visible || shot.tank));
+    }
+    assert(s.parts.some((q) => q.hp < 1));
+  } finally {
+    s.dispose();
+  }
+});
+
+test("Military Base collisions damage both aircraft and scale with impact", () => {
+  const s = new FlightSim(fleet[10], 4);
+  const base = s.env.base!;
+  try {
+    const tank = base.vehicles.find(
+      (v) =>
+        v.kind === "tank" && v.bounds.containsPoint(new T.Vector3(63, 1, 414)),
+    )!;
+    const fullHealth = tank.hp;
+    for (const speed of [25, 115]) {
+      s.reset();
+      s.pos.set(63, 2.5, 432);
+      s.vel.z = -speed;
+      for (let i = 0; i < 40 && tank.hp === fullHealth; i++) s.step([]);
+      assert(tank.hp < fullHealth && s.parts.some((q) => q.hp < 1));
+      assert.equal(tank.broken, speed === 115);
+    }
+    s.reset();
+    s.pos.set(1, 99, 693);
+    for (let i = 0; i < 10; i++) s.step([]);
+    assert(base.patrols[0].broken && s.parts.some((q) => q.hp < 1));
   } finally {
     s.dispose();
   }
