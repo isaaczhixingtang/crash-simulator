@@ -305,6 +305,7 @@ export class Sim {
       if (!strike) return;
       const aircraft = new Sim(plane, this.map, {
         ...this.env,
+        base: undefined,
         objects: [],
         forest: undefined,
         houses: [],
@@ -935,6 +936,10 @@ export class Sim {
       seed: 1,
     });
     this.pos.set(0, this.map === 1 ? 115 : 90, 0);
+    if (this.env.base) {
+      this.env.base.reset();
+      this.pos.z = 1170;
+    }
     this.vel.set(0, 0, -this.p.stall * 1.72);
     if (this.map === 0 && !mission(this.map)) {
       this.pos.set(0, this.p.r * 2.7, 1900);
@@ -1772,7 +1777,8 @@ export class Sim {
         this.scrapeLoads.delete(structure);
       }
     }
-    if (!houses.length && !towers.length) return;
+    const vehicles = this.env.base?.vehicles.filter(inRange) ?? [];
+    if (!houses.length && !towers.length && !vehicles.length) return;
 
     // Include rotation at each part and use the position before ground correction.
     const inverse = after.clone().invert();
@@ -1881,11 +1887,12 @@ export class Sim {
     };
     for (const house of houses) collide(house, true);
     for (const tower of towers) collide(tower);
+    for (const vehicle of vehicles) collide(vehicle);
   }
   step(keys: string[], mx = 0, my = 0, event?: EmergencyAction, section = 1) {
     const hadCockpit = !this.controlsLost && !this.player;
     const flightStart =
-      this.env.houses.length || this.env.towers.length
+      this.env.houses.length || this.env.towers.length || this.env.base
         ? this.pos.clone()
         : undefined;
     const attitudeStart = flightStart
@@ -2288,6 +2295,9 @@ export class Sim {
     }
     if (flightStart && flightEnd && attitudeStart)
       this.hitStructures(flightStart, flightEnd, attitudeStart, rot);
+    const strike = this.env.base?.step(this, dt);
+    if (strike)
+      this.hit(strike.part, 78, false, strike.normal, speed, strike.point);
     if (controlled) {
       for (const q of this.parts) {
         if (q.loose || !q.mesh.visible) continue;

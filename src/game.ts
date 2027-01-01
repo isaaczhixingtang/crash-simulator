@@ -94,6 +94,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
   let history: Input[] = [],
     index = 0,
     waterReplayStart: number | undefined,
+    launchReplayStart: number | undefined,
     previewKey = "";
   let ctx: AudioContext | undefined, gain: GainNode | undefined;
   let calloutAudio: ReturnType<typeof warningAudio> | undefined;
@@ -235,7 +236,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       }
       if (!replay) {
         history = [];
-        waterReplayStart = undefined;
+        waterReplayStart = launchReplayStart = undefined;
       }
       calloutAudio?.stop();
       game.warning = undefined;
@@ -266,6 +267,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
         const start = Math.min(
           waterReplayStart ?? history.length - 540,
           encounter < 0 ? Infinity : encounter - 90,
+          launchReplayStart ?? Infinity,
         );
         while (index < start) sim.step(...history[index++]);
       }
@@ -729,7 +731,11 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
       const vy = sim.vel.y;
       const aboard = !sim.player;
       const wasWaterWreck = sim.waterWreck;
+      const missile = sim.env.base?.missile;
+      const inFlight = missile?.visible;
       sim.step(...input);
+      if (!game.replay && missile?.visible && !inFlight)
+        launchReplayStart = Math.max(0, history.length - 90);
       if (sim.inCabin && !game.replay && !sim.parts[0].loose) {
         cabinView ??= game.view;
         cabinView?.breachFront(sim.p, sim.parts[2].loose);

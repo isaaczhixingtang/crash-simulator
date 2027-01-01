@@ -2615,3 +2615,70 @@ test("only continuously submerged occupants of a water wreck react", () => {
     s.dispose();
   }
 });
+
+test("Military Base vehicles register nose and one-sided wing contact", () => {
+  const s = new FlightSim(fleet[10], 4);
+  try {
+    const approach = (x: number, y: number, z: number) => {
+      s.reset();
+      s.pos.set(x, y, z);
+      for (let i = 0; i < 75 && !s.impact; i++) s.step([]);
+    };
+    for (const [x, y, z] of [
+      [63, 2.5, 500], // tank
+      [111, 3, 500], // parked fighter
+      [79, 4, 380], // launcher
+    ]) {
+      approach(x, y, z);
+      assert(s.parts.some((q) => q.kind === "nose" && q.hp < 1));
+    }
+    approach(57, 2, 500);
+    const wings = s.parts.filter((q) => q.kind === "wing");
+    assert(wings.some((q) => q.side === 1 && q.hp < 1));
+    assert(wings.every((q) => q.side !== -1 || q.hp === 1));
+    approach(52, 2, 500);
+    assert(s.parts.every((q) => q.hp === 1));
+  } finally {
+    s.dispose();
+  }
+});
+
+test("Military Base launches and hits repeat after reset and misses expire", () => {
+  assert.equal(airport.base, undefined);
+  const s = new FlightSim(fleet[0], 4);
+  const missile = s.env.base!.missile;
+  try {
+    const run = () => {
+      s.reset();
+      assert(!s.ground && !missile.visible && s.pos.z > 1000);
+      let launch = 0;
+      for (let i = 0; i < 650 && !s.impact; i++) {
+        s.step([]);
+        if (missile.visible && !launch) {
+          launch = i;
+          assert(s.particles.some((p) => p.type === "smoke"));
+        }
+      }
+      assert(launch > 180 && s.impact && !missile.visible);
+      assert(s.parts.some((q) => q.loose));
+      return [launch, s.impact, ...s.parts.map((q) => q.hp)];
+    };
+    assert.deepEqual(run(), run());
+    s.reset();
+    s.pos.z = 720;
+    for (let i = 0; i < 182; i++) s.step([]);
+    assert(missile.visible);
+    // Move across the path once the missile has committed to its direction.
+    s.pos.x += 90;
+    for (let i = 0; i < 190; i++) s.step([]);
+    assert(!missile.visible && !s.impact);
+    for (let i = 0; i < 245; i++) s.step([]);
+    assert(!missile.visible);
+    for (let i = 0; i < 25; i++) s.step([]);
+    assert(missile.visible);
+    s.reset();
+    assert(!missile.visible && !s.particles.length);
+  } finally {
+    s.dispose();
+  }
+});

@@ -49,7 +49,7 @@ try {
   const tick = (ms = 0) => page.evaluate((ms) => window.advance(ms), ms);
   await tick();
   await tick();
-  assert.equal(await page.locator(".maps button:not(.launch)").count(), 4);
+  assert.equal(await page.locator(".maps button:not(.launch)").count(), 5);
   await page.screenshot({ path: dir + "selector.png" });
   let count = 0;
   for (const [name, map, x, y, z, yaw, tilt, zoom, n] of [

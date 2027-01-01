@@ -1,0 +1,10 @@
+[browser] full ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version) accelerated
+Selected Military Base
+Tank collision damaged aircraft
+Approach and missile impact passed
+Replay launch and damage passed
+Restart and Airport passed. No page exceptions.
+174 frames
+[browser] visual ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version) accelerated
+Selected Military Base
+Missed missile expired without damage after simulated lateral displacement
