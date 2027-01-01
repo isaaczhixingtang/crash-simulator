@@ -1,0 +1,4 @@
+[browser] visual ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version) accelerated
+Impact | Flight Simulator BOEING 737-800
+Held J fired twice, release stopped fire, patrol destroyed, replay and restart matched.
+Quick tap fired. Civilian aircraft has no gunsight.

@@ -102,6 +102,7 @@ const controls = [
   ["G", "Landing gear"],
   ["H", "Flaps"],
   ["B", "Hold brakes"],
+  ["J", "Hold to fire · Military aircraft at Military Base"],
   ["M", "Mouse steering"],
   ["Drag / Scroll", "Orbit / zoom"],
   ["C", "Cycle camera"],
@@ -634,7 +635,14 @@ function App() {
               </div>
             ) : (
               <>
-                <div className="aim">＋</div>
+                {s.canFire && !g.walking ? (
+                  <div className="aim gunsight" ref={g.setSight}>
+                    ＋
+                    {!g.replay && <span>HOLD J · FIRE</span>}
+                  </div>
+                ) : (
+                  <div className="aim">＋</div>
+                )}
                 <div className="hud">
                   <div>
                     Speed

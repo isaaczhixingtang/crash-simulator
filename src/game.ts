@@ -66,6 +66,8 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     camera.updateProjectionMatrix();
   }
   const keys = new Set<string>();
+  let trigger: "pending" | "released" | undefined;
+  let sight: HTMLDivElement | null = null;
   const movement = new Set<string>();
   const direction = new T.Vector3();
   let detached = false;
@@ -99,6 +101,9 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
   let ctx: AudioContext | undefined, gain: GainNode | undefined;
   let calloutAudio: ReturnType<typeof warningAudio> | undefined;
   const game = {
+    setSight(element: HTMLDivElement | null) {
+      sight = element;
+    },
     get sim() {
       return sim;
     },
@@ -355,6 +360,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
           "q",
           view ? "x" : "e",
           "b",
+          "j",
           "g",
           "h",
           "arrowup",
@@ -362,8 +368,10 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
           "arrowleft",
           "arrowright",
         ].includes(k)
-      )
+      ) {
         keys.add(k);
+        if (k === "j") trigger = "pending";
+      }
       update();
     },
     destroy() {
@@ -387,7 +395,8 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
   }
   function keyUp(e: KeyboardEvent) {
     movement.delete(e.key.toLowerCase());
-    if (!["g", "h"].includes(e.key.toLowerCase()))
+    if (e.key.toLowerCase() === "j" && trigger === "pending") trigger = "released";
+    else if (!["g", "h"].includes(e.key.toLowerCase()))
       keys.delete(e.key.toLowerCase());
   }
   function replaceAircraft(id: number, map: number, livery?: Livery | null) {
@@ -408,6 +417,7 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
   function blur() {
     finishStroke();
     keys.clear();
+    trigger = undefined;
     movement.clear();
     drag = false;
     mx = my = 0;
@@ -728,6 +738,9 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
         history.push(input);
       keys.delete("g");
       keys.delete("h");
+      // Preserve a quick tap until at least one simulation step has read it.
+      if (trigger === "released") keys.delete("j");
+      trigger = undefined;
       const vy = sim.vel.y;
       const aboard = !sim.player;
       const wasWaterWreck = sim.waterWreck;
@@ -933,6 +946,15 @@ export function engine(canvas: HTMLCanvasElement, update: () => void) {
     if (ocean && scene.fog instanceof T.FogExp2) {
       scene.fog.color.setHex(underwater ? 0x216777 : 0xc2d9e9);
       scene.fog.density = underwater ? 0.037 : 0.00052;
+    }
+    if (sight && sim.env.base) {
+      const { point, target } = sim.env.base.sight(sim);
+      camera.updateMatrixWorld();
+      point.project(camera);
+      sight.hidden = Math.abs(point.z) > 1;
+      sight.style.left = `${50 + 50 * point.x}%`;
+      sight.style.top = `${50 - 50 * point.y}%`;
+      sight.classList.toggle("locked", !!target);
     }
     light(sim.pos);
     flash.position.copy(sim.pos);

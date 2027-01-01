@@ -183,6 +183,10 @@ export class Sim {
   get controlsLost() {
     return this.parts[1].loose;
   }
+  get canFire() {
+    return !!this.env.base && this.p.type === "Military" &&
+      !this.controlsLost && !this.terminalCrash && !this.player;
+  }
   get runningEngines() {
     return this.parts.filter(
       (q) => q.kind === "engine" && !q.loose && !this.failed.has(q),
@@ -2307,6 +2311,7 @@ export class Sim {
     this.env.base?.movePatrols(this.time, dt);
     if (flightStart && flightEnd && attitudeStart)
       this.hitStructures(flightStart, flightEnd, attitudeStart, rot);
+    if (this.canFire && down("j")) this.env.base?.shoot(this);
     const strike = this.env.base?.step(this, dt);
     if (strike)
       this.hit(strike.part, 78, false, strike.normal, speed, strike.point);
