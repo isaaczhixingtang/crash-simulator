@@ -1,0 +1,5 @@
+
+> crash-simulator@0.0.0 typecheck
+> tsc -b
+
+Type check passed (exit 0)

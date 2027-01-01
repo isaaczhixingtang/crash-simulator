@@ -187,6 +187,7 @@ export function tear(
     normal: T.Vector3;
     radius: number;
     panel?: number[];
+    blast?: boolean;
   },
 ) {
   const geometry = q.mesh.geometry;
@@ -264,14 +265,15 @@ export function tear(
           .multiplyScalar(Math.cos(a))
           .addScaledVector(v, Math.sin(a));
         const across = normal.clone().cross(along);
-        const end = radius * (1.27 + rand() * 0.36);
+        const end =
+          radius * (strike.blast ? 1.6 + rand() * 0.55 : 1.27 + rand() * 0.36);
         const tip = pos.clone().addScaledVector(along, end);
         const sides = [-1, 1].map((sign) =>
           new T.Plane().setFromNormalAndCoplanarPoint(
             across
               .clone()
               .multiplyScalar(sign)
-              .addScaledVector(along, -0.095)
+              .addScaledVector(along, strike.blast ? -0.14 : -0.095)
               .normalize(),
             tip,
           ),
