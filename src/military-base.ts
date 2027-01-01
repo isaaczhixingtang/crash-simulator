@@ -1,6 +1,7 @@
 import * as T from "three";
 import { batch, builder, fleet, model, V } from "./fleet";
 import { combat, emplacement, aircraftHit, type Kind } from "./combat";
+import { BaseDebris } from "./base-debris";
 import type { Sim } from "./sim";
 
 export const militaryMap = 4;
@@ -78,15 +79,20 @@ function rocket() {
     box(0xc93022, s * 0.6, 0, -1.45, 0.8, 0.12, 1.1);
     box(0xc93022, 0, s * 0.6, -1.45, 0.12, 0.8, 1.1);
   }
+  const body = new T.Group();
+  body.add(...group.children);
+  group.add(body);
   const flame = tube(0xff7711, 0, 0, -3.5, 0.05, 0.55, 3);
   flame.material.toneMapped = false;
   tube(0xffed94, 0, 0, -2.65, 0.29, 0.59, 1.4);
   group.visible = false;
-  return group;
+  return { missile: group, body };
 }
 
 export function militaryBase(root: T.Group, fixed: T.Group) {
   const { box } = builder(fixed);
+  const debris = new BaseDebris();
+  root.add(debris.root);
   const vehicles: ReturnType<typeof emplacement>[] = [];
   const pads: { point: T.Vector3; launcher: (typeof vehicles)[number] }[] = [];
   function park(group: T.Group, x: number, y: number, z: number, kind: Kind) {
@@ -95,7 +101,7 @@ export function militaryBase(root: T.Group, fixed: T.Group) {
     const gun = group.getObjectByName("Tank gun");
     gun?.removeFromParent();
     const mesh = kind === "parked" ? group : batch(group);
-    const target = emplacement(group, mesh, kind);
+    const target = emplacement(group, mesh, kind, debris);
     if (gun) {
       gun.position.add(group.position);
       mesh.add(gun);
@@ -142,22 +148,25 @@ export function militaryBase(root: T.Group, fixed: T.Group) {
       }
     }
   }
-  const battle = combat(root, vehicles);
-  const missile = rocket();
+  const battle = combat(root, vehicles, debris);
+  const { missile, body } = rocket();
   root.add(missile);
   let ready = 0,
     age = 0;
   const velocity = new V();
   return {
     ...battle,
+    debris,
     vehicles,
     missile,
     reset() {
+      debris.clear();
       battle.resetCombat();
       ready = age = 0;
       missile.visible = false;
     },
     step(sim: Sim, dt: number) {
+      debris.step(militaryMap, dt);
       battle.fire(sim, dt);
       if (!missile.visible) {
         if (sim.time < ready || sim.terminalCrash || sim.ground) return;
@@ -191,6 +200,8 @@ export function militaryBase(root: T.Group, fixed: T.Group) {
       const hit = aircraftHit(sim, previous, missile.position, dt);
       if (!hit) return;
       missile.visible = false;
+      missile.position.copy(hit.point);
+      debris.scatter(body, hit.point, velocity);
       sim.emit(hit.point, "fire", 55, 32);
       sim.emit(hit.point, "spark", 48, 44);
       sim.emit(hit.point, "smoke", 24, 16);

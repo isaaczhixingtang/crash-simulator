@@ -40,6 +40,62 @@ function shardGeometry() {
   geometry.computeVertexNormals();
   return geometry;
 }
+export type Fragment = {
+  pos: T.Vector3;
+  vel: T.Vector3;
+  spin: T.Vector3;
+  rotation: T.Euler;
+  size: T.Vector3;
+  asleep: boolean;
+};
+
+const quaternion = new T.Quaternion();
+
+export function stepFragment(
+  piece: Fragment,
+  geometry: T.BufferGeometry,
+  map: number,
+  dt: number,
+  reach = piece.size.length(),
+) {
+  const { pos, vel, spin, rotation, size } = piece;
+  vel.y -= 9.81 * dt;
+  vel.multiplyScalar(1 / (1 + dt * 0.006 * vel.length()));
+  pos.addScaledVector(vel, dt);
+  rotation.x += spin.x * dt;
+  rotation.y += spin.y * dt;
+  rotation.z += spin.z * dt;
+  const floor = height(map, pos.x, pos.z);
+  if (pos.y > floor + reach * 2 + 5) return;
+  const orientation = quaternion.setFromEuler(rotation);
+  const correction = groundCorrection(map, geometry, pos, orientation, size);
+  if (correction <= 0) return;
+  if (map === 3 && floor === 0) {
+    vel.multiplyScalar(0.93);
+    if (pos.y < -size.x * 2) {
+      piece.asleep = true;
+    }
+    return;
+  }
+  pos.y += correction;
+  if (vel.y < 0) vel.y = vel.y < -0.8 ? -vel.y * 0.32 : 0;
+  vel.multiplyScalar(0.85);
+  spin.multiplyScalar(0.8);
+  if (vel.lengthSq() < 0.25) {
+    rotation.x = rotation.z = 0;
+    pos.y += groundCorrection(
+      map,
+      geometry,
+      pos,
+      orientation.setFromEuler(rotation),
+      size,
+    );
+    vel.setScalar(0);
+    spin.setScalar(0);
+    piece.asleep = true;
+  }
+}
+
 export class Fragments {
   private orientation = new T.Quaternion();
   private transform = new T.Matrix4();
@@ -50,14 +106,7 @@ export class Fragments {
     new T.MeshLambertMaterial({ flatShading: true }),
     limit,
   );
-  pieces: {
-    pos: T.Vector3;
-    vel: T.Vector3;
-    spin: T.Vector3;
-    rotation: T.Euler;
-    size: T.Vector3;
-    asleep: boolean;
-  }[] = [];
+  pieces: Fragment[] = [];
   constructor() {
     this.mesh.count = 0;
     // Compile the colored instance shader while the aircraft is still intact.
@@ -151,51 +200,8 @@ export class Fragments {
     for (let i = 0; i < this.pieces.length; i++) {
       const piece = this.pieces[i];
       if (piece.asleep) continue;
-      const { pos, vel, spin, rotation, size } = piece;
-      vel.y -= 9.81 * dt;
-      vel.multiplyScalar(1 / (1 + dt * 0.006 * vel.length()));
-      pos.addScaledVector(vel, dt);
-      rotation.x += spin.x * dt;
-      rotation.y += spin.y * dt;
-      rotation.z += spin.z * dt;
-      const floor = height(map, pos.x, pos.z);
-      const reach = size.length();
-      if (pos.y > floor + reach * 2 + 5) continue;
-      const orientation = this.orientation.setFromEuler(rotation);
-      const correction = groundCorrection(
-        map,
-        this.mesh.geometry,
-        pos,
-        orientation,
-        size,
-      );
-      if (correction <= 0) continue;
-      if (map === 3 && floor === 0) {
-        vel.multiplyScalar(0.93);
-        if (pos.y < -size.x * 2) {
-          piece.asleep = true;
-          this.settling.push(i);
-        }
-        continue;
-      }
-      pos.y += correction;
-      if (vel.y < 0) vel.y = vel.y < -0.8 ? -vel.y * 0.32 : 0;
-      vel.multiplyScalar(0.85);
-      spin.multiplyScalar(0.8);
-      if (vel.lengthSq() < 0.25) {
-        rotation.x = rotation.z = 0;
-        pos.y += groundCorrection(
-          map,
-          this.mesh.geometry,
-          pos,
-          orientation.setFromEuler(rotation),
-          size,
-        );
-        vel.setScalar(0);
-        spin.setScalar(0);
-        piece.asleep = true;
-        this.settling.push(i);
-      }
+      stepFragment(piece, this.mesh.geometry, map, dt);
+      if (piece.asleep) this.settling.push(i);
     }
   }
   draw() {
