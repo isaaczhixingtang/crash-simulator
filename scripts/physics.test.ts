@@ -2643,6 +2643,55 @@ test("Military Base vehicles register nose and one-sided wing contact", () => {
   }
 });
 
+test("Military Base debris follows the source, settles, stays bounded and resets", () => {
+  const s = new FlightSim(fleet[8], 4);
+  const base = s.env.base!;
+  const { pieces, root } = base.debris;
+  try {
+    for (const kind of ["tank", "launcher", "cannon", "parked", "hangar", "patrol"]) {
+      s.reset();
+      const target = base.vehicles.find((v) => v.kind === kind)!;
+      const point = target.bounds.getCenter(new T.Vector3());
+      if (target.gun) target.aimGun(point.clone().add(new T.Vector3(50, 6, 0)));
+      target.strike({ point, load: 1 });
+      assert.equal(pieces.length, 0);
+      target.strike({ point, load: target.hp });
+      const count = pieces.length;
+      assert(count >= 5 && pieces.every((p) => target.bounds.containsPoint(p.pos)));
+      if (target.gun) {
+        const muzzle = target.gun.children[1].getWorldPosition(new T.Vector3());
+        assert(pieces.some((p) => p.pos.distanceTo(muzzle) < 0.001));
+      }
+      target.strike({ point, load: 100 });
+      assert.equal(pieces.length, count);
+      if (kind === "patrol") {
+        const forward = target.velocity.clone().normalize();
+        assert(pieces.every((p) => p.vel.dot(forward) > 0));
+      }
+      const start = pieces[0].rotation.clone();
+      base.debris.step(4, dt);
+      assert(!pieces[0].rotation.equals(start));
+      let bounced = false;
+      for (let i = 0; i < 1200; i++) {
+        const before = pieces.map((p) => p.vel.y);
+        base.debris.step(4, dt);
+        if (pieces.some((p, j) => before[j] < 0 && p.vel.y > 0)) bounced = true;
+      }
+      assert(bounced, kind);
+      assert(pieces.every((p) => p.asleep && p.vel.lengthSq() === 0), kind);
+    }
+    for (const v of base.vehicles) v.strike({ load: 200, point: v.bounds.min });
+    assert.equal(pieces.length, 256);
+    assert.equal(root.children.length, pieces.length);
+    assert.equal(s.fragments.pieces.length, 0);
+    s.reset();
+    assert(!pieces.length && !root.children.length);
+    assert(base.vehicles.every((v) => !v.broken && v.mesh.visible));
+  } finally {
+    s.dispose();
+  }
+});
+
 test("Military Base launches and hits repeat after reset and misses expire", () => {
   assert.equal(airport.base, undefined);
   const s = new FlightSim(fleet[0], 4);
@@ -2653,6 +2702,7 @@ test("Military Base launches and hits repeat after reset and misses expire", () 
     for (const v of s.env.base!.vehicles)
       if (v.kind === "tank" || v.kind === "patrol")
         v.strike({ load: 100, point: v.bounds.min });
+    s.env.base!.debris.clear();
   };
   try {
     const run = () => {
@@ -2667,6 +2717,7 @@ test("Military Base launches and hits repeat after reset and misses expire", () 
         }
       }
       assert(launch > 180 && s.impact && !missile.visible);
+      assert.equal(s.env.base!.debris.pieces.length, 6);
       assert(s.parts.some((q) => q.loose));
       return [launch, s.impact, ...s.parts.map((q) => q.hp)];
     };
@@ -2679,6 +2730,7 @@ test("Military Base launches and hits repeat after reset and misses expire", () 
     s.pos.x += 90;
     for (let i = 0; i < 190; i++) s.step([]);
     assert(!missile.visible && !s.impact);
+    assert.equal(s.env.base!.debris.pieces.length, 0);
     for (let i = 0; i < 245; i++) s.step([]);
     assert(!missile.visible);
     for (let i = 0; i < 25; i++) s.step([]);
@@ -2779,6 +2831,7 @@ test("Military Base collisions damage both aircraft and scale with impact", () =
       for (let i = 0; i < 40 && tank.hp === fullHealth; i++) s.step([]);
       assert(tank.hp < fullHealth && s.parts.some((q) => q.hp < 1));
       assert.equal(tank.broken, speed === 115);
+      assert.equal(base.debris.pieces.length > 0, tank.broken);
     }
     s.reset();
     s.pos.set(1, 99, 693);

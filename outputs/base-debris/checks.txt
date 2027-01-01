@@ -1,0 +1,234 @@
+
+> crash-simulator@0.0.0 test
+> tsx --test scripts/physics.test.ts scripts/history.test.ts scripts/airlines.test.ts
+
+90 unique airlines and photos, 75 country/territory groups
+✔ distinct airlines with searchable countries and individual photo references (22.706667ms)
+✔ No livery uses a uniform finish without a pattern or airline (0.089875ms)
+✔ legacy and unknown airline designs retain valid colors and strokes (0.695167ms)
+✔ historical scenario paint overrides an airline selection (622.029834ms)
+✔ US Airways 1549 · A320-214 → Airbus A320neo · New York · Hudson River (489.725167ms)
+✔ British Airways 38 · 777-236ER → Boeing 777F · London · Heathrow (268.927792ms)
+✔ Asiana 214 · 777-28EER → Boeing 777F · San Francisco · SFO (414.655583ms)
+✔ Emirates 521 · 777-31H → Boeing 777F · Dubai · DXB (334.355042ms)
+✔ Air France 4590 · Concorde → Concorde · Paris · Charles de Gaulle (414.87125ms)
+✔ Aloha 243 · 737-297 → Boeing 737-800 · Maui · Kahului (158.149542ms)
+✔ United 811 · 747-122 → Boeing 747-400 · Honolulu · Honolulu International (146.986875ms)
+✔ Japan Air Lines 123 · 747SR-46 → Boeing 747-400 · Tokyo · Haneda (432.892167ms)
+✔ El Al 1862 · 747-258F → Boeing 747-400 · Amsterdam · Schiphol (487.872834ms)
+✔ China Airlines 605 · 747-409 → Boeing 747-400 · Hong Kong · Kai Tak (194.657292ms)
+✔ Korean Air 801 · 747-3B5 → Boeing 747-400 · Guam · Agana (369.419625ms)
+✔ Singapore Airlines 006 · 747-412 → Boeing 747-400 · Taipei · Chiang Kai-shek (340.373417ms)
+✔ UPS 6 · 747-44AF/SCD → Boeing 747-400 · Dubai · DXB (394.30075ms)
+✔ National 102 · 747-428BCF → Boeing 747-400 · Bagram · Afghanistan (391.05ms)
+✔ Southwest 1380 · 737-7H4 → Boeing 737-800 · Philadelphia · PHL (197.854458ms)
+✔ Southwest 1248 · 737-7H4 → Boeing 737-800 · Chicago · Midway (206.981375ms)
+✔ Southwest 345 · 737-7H4 → Boeing 737-800 · New York · LaGuardia (141.1805ms)
+✔ Southwest 1455 · 737-3T5 → Boeing 737-800 · Burbank · California (214.990709ms)
+✔ American 331 · 737-823 → Boeing 737-800 · Kingston · Norman Manley (505.784291ms)
+✔ Air India Express 812 · 737-8HG → Boeing 737-800 · Mangaluru · Bajpe (346.997375ms)
+✔ Air India Express 1344 · 737-8HG → Boeing 737-800 · Kozhikode · Karipur (429.592833ms)
+✔ Turkish Airlines 1951 · 737-8F2 → Boeing 737-800 · Amsterdam · Schiphol (578.314959ms)
+✔ Pegasus 2193 · 737-86J → Boeing 737-800 · Istanbul · Sabiha Gökçen (389.858375ms)
+✔ Garuda Indonesia 421 · 737-3Q8 → Boeing 737-800 · Java · Bengawan Solo (334.546584ms)
+✔ Lion Air 904 · 737-8GP → Boeing 737-800 · Bali · Ngurah Rai (632.439709ms)
+✔ British Midland 92 · 737-4Y0 → Boeing 737-800 · Kegworth · East Midlands (589.940875ms)
+✔ China Southern 3456 · 737-31B → Boeing 737-800 · Shenzhen · Huangtian (556.561ms)
+✔ TAM 3054 · A320-233 → Airbus A320neo · São Paulo · Congonhas (387.528416ms)
+✔ Air France 296Q · A320-111 → Airbus A320neo · Habsheim · Alsace (364.362ms)
+✔ Indonesia AirAsia 8501 · A320-216 → Airbus A320neo · Java Sea · Karimata Strait (463.772167ms)
+✔ PIA 8303 · A320-214 → Airbus A320neo · Karachi · Jinnah (346.999208ms)
+✔ Lufthansa 2904 · A320-211 → Airbus A320neo · Warsaw · Chopin (364.548292ms)
+✔ KLM 4805 · 747-206B → Boeing 747-400 · Tenerife · Los Rodeos (388.515083ms)
+✔ Ethiopian Airlines 302 · 737 MAX 8 → Boeing 737-800 · Addis Ababa · Bole (393.653667ms)
+✔ Lion Air 610 · 737 MAX 8 → Boeing 737-800 · Jakarta · Java Sea (397.50975ms)
+✔ TWA 800 · 747-131 → Boeing 747-400 · New York · Long Island (325.393209ms)
+✔ China Airlines 611 · 747-209B → Boeing 747-400 · Penghu · Taiwan Strait (297.67475ms)
+✔ Flash Airlines 604 · 737-3Q8 → Boeing 737-800 · Sharm el-Sheikh · Red Sea (409.642792ms)
+✔ airport starts and resets stationary with gear down; powered rotors stop on failure (466.050167ms)
+✔ airborne tail loss diverges despite recovery input and replays after reset (182.390875ms)
+ℹ pitch rad, yaw rad, altitude m, vertical m/s {"0.5s":[-0.27981380260976485,0.16894431170733049,86.87633478648647,-13.885453784611084],"1.5s":[-0.8934591278780251,0.8360909659661925,47.35699712727696,-68.76361941397958]}
+ℹ pitch rad, yaw rad, altitude m, vertical m/s {"0.5s":[-0.27981380260976485,0.16894431170733049,86.87633478648647,-13.885453784611084],"1.5s":[-0.8934591278780251,0.8360909659661925,47.35699712727696,-68.76361941397958]}
+✔ tail damage follows the detached assembly and initial bank (111.479792ms)
+✔ partial tail damage and Concorde avoid conventional tail instability (140.75525ms)
+✔ 27 unique aircraft launch level with correct engine and gear counts, then climb (1277.249375ms)
+✔ stall, flaps, yaw, roll, mouse steering, throttle and brakes (48.450917ms)
+✔ gear absorbs gentle touchdown and allows rotation (76.92425ms)
+✔ glance bends one wing and leaks fuel, stronger strike severs the joint and rolls aircraft (96.461375ms)
+✔ high energy dive fragments hull, ignites fuel and reproduces trajectories after reset (528.874542ms)
+✔ city breaks into rubble, reset restores buildings (342.04675ms)
+✔ forest valley terrain and water impact without ignition (488.475ms)
+✔ water impact HP loss depends on approach speed and contact force (122.308042ms)
+✔ water breakup uses throttle at first contact through the entire ditch (1434.081875ms)
+ℹ 19.9% throttle, 120 m/s forward, 35 m/s down, pitch 0 rad, peak 3 pieces including 0 independent sections
+ℹ 40.1% throttle, 120 m/s forward, 35 m/s down, pitch 0 rad, peak 202 pieces including 4 independent sections
+ℹ 20.0% throttle, 120 m/s forward, 35 m/s down, pitch 0 rad, peak 245 pieces including 11 independent sections
+ℹ 40.0% throttle, 120 m/s forward, 35 m/s down, pitch 0 rad, peak 245 pieces including 11 independent sections
+ℹ 30.0% throttle, 120 m/s forward, 35 m/s down, pitch -0.18 rad, peak 240 pieces including 9 independent sections
+ℹ 30.0% throttle, 120 m/s forward, 35 m/s down, pitch -0.18 rad, peak 240 pieces including 9 independent sections
+ℹ 30.0% throttle, 1 m/s forward, 5 m/s down, pitch 0 rad, peak 0 pieces including 0 independent sections
+ℹ 70.0% throttle, 120 m/s forward, 35 m/s down, pitch 0 rad, peak 202 pieces including 4 independent sections
+ℹ 0.0% throttle, 1 m/s forward, 5 m/s down, pitch 0 rad, peak 0 pieces including 0 independent sections
+✔ a ditch floats, breached sections flood faster, and replay reproduces the sinking (675.1375ms)
+✔ swimmers can reach a shoreline from the surface and cannot cut through terrain (0.702916ms)
+✔ touchdown loads distinguish safe landing, nose gear collapse and full breakup (239.797334ms)
+✔ speed, force and contact direction affect debris trajectories (182.7395ms)
+✔ five emergency inputs are deterministic and reset across engine layouts (1146.07825ms)
+✔ fleet breakup stays within the instance budget and settles (3656.227333ms)
+✔ fires burn through their target and leave the other systems intact (166.398416ms)
+✔ a severed wing keeps creased skin and sheds chips until a hard second impact (78.111792ms)
+✔ exposed structural joints tear on both sides and connected joints stay closed (2983.654791ms)
+✔ broadside pressure brakes a wing and can tear it apart while edge-on flight preserves it (108.99275ms)
+✔ a moderate fuselage strike leaves recognizable wreckage while a fast normal impact pulverizes it (78.884042ms)
+✔ a hard runway crash leaves a mix of fractured sections and scattered debris (401.735833ms)
+✔ a nose-first dive leaves connected wing and tail assemblies through rollout and replay (562.102583ms)
+✔ surviving skin loses area at the origins of its departing chips and resets (56.225084ms)
+✔ detached geometry and rotated shards contact the terrain at their visible surfaces (465.385708ms)
+✔ wreckage follows sloping terrain across aircraft and shards still sink in water (553.936625ms)
+✔ eleven new emergencies affect flight and replay across fleet layouts (966.880791ms)
+✔ Trim runaway affects gameplay, replays exactly and resets (191.065209ms)
+✔ Hydraulic pressure loss affects gameplay, replays exactly and resets (118.863209ms)
+✔ Wing icing affects gameplay, replays exactly and resets (164.248584ms)
+✔ Crosswind gust affects gameplay, replays exactly and resets (187.855916ms)
+✔ Brake failure affects gameplay, replays exactly and resets (138.529625ms)
+✔ Main tire blowout affects gameplay, replays exactly and resets (125.283125ms)
+✔ Throttle stuck affects gameplay, replays exactly and resets (113.923042ms)
+✔ Flaps jammed affects gameplay, replays exactly and resets (139.928958ms)
+✔ Airspeed indicator failure affects gameplay, replays exactly and resets (118.324208ms)
+✔ Compressor surge affects gameplay, replays exactly and resets (141.7615ms)
+✔ a blowout shreds one tire and lowers the remaining gear impact margin (135.429875ms)
+✔ surge leaves repeatable scorch, partial power and asymmetric yaw (278.52975ms)
+✔ new emergencies require the right flight phase and working components (41.522ms)
+✔ emergencies are unavailable after losing their required components or fuel (96.830541ms)
+✔ cockpit loss causes gradual descent and impact while rejecting pilot commands (857.939959ms)
+✔ cockpit loss progressively pitches the aircraft farther down (178.920667ms)
+✔ terrain lookahead warns before flat impact and suppresses post-impact alerts (279.613083ms)
+✔ level flight toward rising terrain warns while retreating and normal landings stay quiet (272.320791ms)
+✔ midair collision supports every fleet aircraft, including a matching player model (2345.984334ms)
+✔ repeatable emergencies use a fresh engine or wing target (104.400917ms)
+✔ a second collision preserves the first aircraft, cabin and damage, and replays after reset (277.156917ms)
+✔ recorded collision input reproduces approach, contact and wreckage after reset (292.875834ms)
+✔ landing gear doors, extension, reversal, jam and reset (320.360458ms)
+✔ Il-62 rotates from the runway, retracts gear and loses each aft engine independently (265.697792ms)
+✔ four trijets have independent wing or aft engines and a centre engine attached to the tail (304.087041ms)
+✔ 727 wheels-up approach sheds panels and chunks progressively, stops, and replays identically (989.730625ms)
+✔ missing main gear and partial extension allow a skid while a severe wheels-up strike breaks the core (186.181167ms)
+✔ higher sink rate and speed accelerate underside damage (287.264958ms)
+✔ Cessna roof strike opens only the struck skin and carries the aircraft through a bank (144.901625ms)
+✔ recorded seeds vary approach and actual roof, side, wing and tail contacts (316.536ms)
+✔ a lodged light aircraft follows a detached wing until the wing disintegrates (166.870541ms)
+✔ an intact roof retains occupants even under an outward impulse (103.702041ms)
+✔ flat ground correction matches transformed vertices at every sampling stride (0.256084ms)
+✔ effect uploads follow active particles and stop on reset (43.546ms)
+✔ A380 side strike folds the 737 before separating sections, with repeatable secondary impacts (436.178791ms)
+✔ 747 wingtip strike leaves A380 controllable with localized damage (135.139792ms)
+✔ opposing impulses conserve momentum, with less damage at shallow angles and low speeds (95.424125ms)
+✔ airport approaches remain clear and the city runway supports rollout (261.983625ms)
+✔ Airport village damage increases independently with forward speed and descent rate (95.098542ms)
+✔ Airport village near misses leave the house intact and grazing transfers less load (44.363625ms)
+✔ Airport village clears openings, debounces overlaps and restores damage on reset (201.332ms)
+✔ Airport north control tower takes shaft and cabin damage, then topples and resets (281.383167ms)
+✔ Airport north control tower survives a glancing hit and collapses after cumulative shaft loss (53.030666ms)
+✔ Airport south control tower takes shaft and cabin damage, then topples and resets (224.147ms)
+✔ Airport south control tower survives a glancing hit and collapses after cumulative shaft loss (53.857667ms)
+✔ City control tower takes shaft and cabin damage, then topples and resets (357.752417ms)
+✔ City control tower survives a glancing hit and collapses after cumulative shaft loss (172.026208ms)
+✔ terrain contact heights agree with rendered triangles on hills and shorelines (255.785334ms)
+✔ roof scrapes shed skin, retain support through overlap and split on a deeper strike (368.91075ms)
+✔ both stairways support round trips and block crossing the rails (6.283625ms)
+✔ aft breakup trims only decks that cross the joint and keeps walkers aboard (0.619584ms)
+✔ each interior has a reachable seat, continuous aisle and bounded movement (41.156125ms)
+✔ released controls retain thrust, roll on the runway and record emergencies deterministically (130.087125ms)
+✔ crew-only and passenger layouts keep every seat secured on a normal landing (340.453042ms)
+✔ ground breakup separates seats, articulates limbs, settles and replays after reset (456.974709ms)
+✔ cockpit loss uses the walker’s section and keeps the remaining aisle walkable (138.847583ms)
+✔ cockpit separation releases one captain who dies only on ground contact (197.000958ms)
+✔ a runway crash releases the player with the cockpit attached, a hard landing does not (170.390291ms)
+✔ tree grazes, trunk failure and successive strikes reset and replay (143.578958ms)
+✔ mountain and island pines react at terrain elevation (342.020292ms)
+✔ belly tears retain underside triangles, spare the crown and clean up on replay (266.37175ms)
+✔ a rolled wingtip swings with its separated parent then breaks free on the runway (172.016916ms)
+✔ nose-first and hard belly impacts tear the first exposed skin (118.804291ms)
+✔ faces settle after transient alarms and resist dive threshold chatter (41.33725ms)
+✔ only continuously submerged occupants of a water wreck react (194.270083ms)
+✔ Military Base vehicles register nose and one-sided wing contact (311.96525ms)
+✔ Military Base debris follows the source, settles, stays bounded and resets (1166.949917ms)
+✔ Military Base launches and hits repeat after reset and misses expire (394.500625ms)
+✔ Military Base patrols, gun hits and ground destruction repeat after restart (1410.282792ms)
+✔ Military Base tank fire damages the plane without jets or missiles (235.524208ms)
+✔ Military Base collisions damage both aircraft and scale with impact (203.624959ms)
+✔ Military Base player cannon leads patrols, hits tanks and resets (194.644834ms)
+✔ Player cannon is restricted to military aircraft at the base (203.237875ms)
+ℹ tests 145
+ℹ suites 0
+ℹ pass 145
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 37631.309583
+
+> crash-simulator@0.0.0 typecheck
+> tsc -b
+
+
+> crash-simulator@0.0.0 build
+> tsc -b && vite build
+
+vite v8.4.6 building client environment for production...
+transforming...
+✓ 2292 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                                      0.76 kB │ gzip:   0.38 kB
+dist/assets/inter-vietnamese-600-normal-Cc8MFFhd.woff2               5.10 kB
+dist/assets/inter-vietnamese-500-normal-DOriooB6.woff2               5.11 kB
+dist/assets/inter-greek-ext-500-normal-C4iEst2y.woff2                5.42 kB
+dist/assets/inter-greek-ext-600-normal-DRtmH8MT.woff2                5.43 kB
+dist/assets/barlow-condensed-vietnamese-700-normal-DhIzd8Tb.woff     6.09 kB
+dist/assets/barlow-condensed-vietnamese-800-italic-aDhyDJMT.woff     6.35 kB
+dist/assets/inter-vietnamese-500-normal-mJboJaSs.woff                6.59 kB
+dist/assets/inter-vietnamese-600-normal-BuLX-rYi.woff                6.64 kB
+dist/assets/inter-greek-ext-500-normal-2j5mBUwD.woff                 7.19 kB
+dist/assets/inter-greek-ext-600-normal-B8X0CLgF.woff                 7.21 kB
+dist/assets/barlow-condensed-vietnamese-700-normal-DYeBwlKR.woff2    7.63 kB
+dist/assets/barlow-condensed-vietnamese-800-italic-DdsBx9lY.woff2    7.88 kB
+dist/assets/inter-cyrillic-500-normal-BasfLYem.woff2                 7.90 kB
+dist/assets/inter-greek-500-normal-BIZE56-Y.woff2                    7.92 kB
+dist/assets/inter-greek-600-normal-plRanbMR.woff2                    7.94 kB
+dist/assets/inter-cyrillic-600-normal-CWCymEST.woff2                 7.97 kB
+dist/assets/inter-cyrillic-600-normal-4D_pXhcN.woff                  9.93 kB
+dist/assets/inter-cyrillic-500-normal-CxZf_p3X.woff                  9.94 kB
+dist/assets/inter-greek-500-normal-Xzm54t5V.woff                     9.98 kB
+dist/assets/inter-greek-600-normal-BZpKdvQh.woff                    10.03 kB
+dist/assets/inter-cyrillic-ext-500-normal-B0yAr1jD.woff2            10.43 kB
+dist/assets/inter-cyrillic-ext-600-normal-Dfes3d0z.woff2            10.48 kB
+dist/assets/barlow-condensed-latin-ext-700-normal-BIHFfxf0.woff     11.98 kB
+dist/assets/barlow-condensed-latin-ext-800-italic-Ca7Cun8E.woff     12.75 kB
+dist/assets/inter-cyrillic-ext-500-normal-BmqWE9Dz.woff             13.45 kB
+dist/assets/inter-cyrillic-ext-600-normal-Bcila6Z-.woff             13.46 kB
+dist/assets/barlow-condensed-latin-ext-700-normal-CwuXbfVR.woff2    14.64 kB
+dist/assets/barlow-condensed-latin-ext-800-italic-BbzArEj4.woff2    15.19 kB
+dist/assets/barlow-condensed-latin-700-normal-Dmwat-ge.woff         18.82 kB
+dist/assets/barlow-condensed-latin-800-italic-B5BpsPSY.woff         20.56 kB
+dist/assets/barlow-condensed-latin-700-normal-v1xN8_Wq.woff2        22.44 kB
+dist/assets/barlow-condensed-latin-800-italic-Cnej2eWp.woff2        23.78 kB
+dist/assets/inter-latin-500-normal-Cerq10X2.woff2                   24.27 kB
+dist/assets/inter-latin-600-normal-LgqL8muc.woff2                   24.45 kB
+dist/assets/inter-latin-600-normal-CiBQ2DWP.woff                    31.26 kB
+dist/assets/inter-latin-500-normal-BL9OpVg8.woff                    31.28 kB
+dist/assets/inter-latin-ext-500-normal-CV4jyFjo.woff2               36.02 kB
+dist/assets/inter-latin-ext-600-normal-D2bJ5OIk.woff2               36.26 kB
+dist/assets/inter-latin-ext-500-normal-BxGbmqWO.woff                48.49 kB
+dist/assets/inter-latin-ext-600-normal-CIVaiw4L.woff                48.66 kB
+dist/assets/index-CFaEATCC.css                                      22.49 kB │ gzip:   5.91 kB
+dist/assets/react-Bw-NiJ2T.js                                      217.57 kB │ gzip:  68.01 kB
+dist/assets/three-core-DI4sHvBB.js                                 226.13 kB │ gzip:  61.47 kB
+dist/assets/index-BSOqZhgX.js                                      306.88 kB │ gzip: 117.83 kB
+dist/assets/webgl-UZd1OUfe.js                                      359.36 kB │ gzip:  85.91 kB
+
+✓ built in 341ms
+
+> crash-simulator@0.0.0 lint
+> oxlint src/base-debris.ts src/fragments.ts src/combat.ts src/military-base.ts scripts/physics.test.ts
+
