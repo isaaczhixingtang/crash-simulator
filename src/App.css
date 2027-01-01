@@ -174,7 +174,7 @@ footer {
 }
 .maps {
   display: grid;
-  grid-template-columns: repeat(4, 1fr) 1.28fr;
+  grid-template-columns: repeat(5, 1fr) 1.28fr;
   gap: 1.1vw;
   height: 60%;
 }
@@ -425,9 +425,6 @@ strong {
   .maps {
     grid-template-columns: repeat(3, 1fr);
     height: 74%;
-  }
-  .maps .launch {
-    grid-column: span 2;
   }
   .logo {
     font-size: 23px;

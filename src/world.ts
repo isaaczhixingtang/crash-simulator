@@ -8,7 +8,8 @@ import { mission } from "./history";
 import { elevation, scenery } from "./locations";
 import * as T from "three";
 import { batch, builder, V } from "./fleet";
-export const maps = ["Airport", "City", "Mountains", "Islands"];
+import { militaryBase, militaryMap } from "./military-base";
+export const maps = ["Airport", "City", "Mountains", "Islands", "Military Base"];
 export function height(i: number, x: number, z: number) {
   const c = mission(i);
   if (c) return elevation(c, x, z);
@@ -148,11 +149,12 @@ export function world(i: number) {
   );
   land.receiveShadow = true;
   // Separate the grass from paved surfaces at long viewing distances.
-  if (i === 0 || i === 1) land.position.y = -0.22;
+  if (i === 0 || i === 1 || i === militaryMap) land.position.y = -0.22;
   root.add(land);
+  const base = i === militaryMap ? militaryBase(root, fixed) : undefined;
   let updateTraffic;
-  if (i === 0 || i === 1) {
-    const runway = i === 0 ? 0 : 1260;
+  if (i === 0 || i === 1 || i === militaryMap) {
+    const runway = i === 1 ? 1260 : 0;
     box(0x424953, runway, -0.07, 0, 86, 0.2, 4200);
     for (let k = -60; k <= 60; k++)
       box(0xf6f6ef, runway, 0.05, k * 33, 0.75, 0.02, 18);
@@ -302,7 +304,7 @@ export function world(i: number) {
     root.add(mesh);
   }
   const forest = trees.length ? new Forest(root, trees, i !== 0) : undefined;
-  return { root, objects, houses, towers, updateTraffic, ocean, forest };
+  return { root, objects, houses, towers, base, updateTraffic, ocean, forest };
 }
 export function sky(scene: T.Scene) {
   scene.background = new T.Color(0xb7d4e9);
