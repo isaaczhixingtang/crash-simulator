@@ -1,3 +1,4 @@
+import { AirlinePicker } from "./AirlinePicker";
 import { patterns, presets, type Pattern } from "./livery";
 import { Trailer } from "./Trailer";
 import { HistoryMode } from "./HistoryMode";
@@ -184,6 +185,7 @@ function App() {
   });
   const current = s?.livery ?? factoryLivery(p.id);
   const selectedPreset = Object.keys(presets).find((name) => {
+    if (current.airline) return false;
     const preset = presets[name];
     return (
       preset.base === current.base &&
@@ -345,6 +347,7 @@ function App() {
                   Done
                 </button>
               </div>
+              <AirlinePicker selected={current.airline} apply={customize} />
               <div className="livery-fields">
                 <label>
                   Ready-made liveries
@@ -352,7 +355,7 @@ function App() {
                     value={selectedPreset ?? ""}
                     onChange={(e) => {
                       const preset = presets[e.target.value];
-                      if (preset) customize(preset);
+                      if (preset) customize({ ...preset, airline: undefined });
                     }}
                   >
                     <option value="">Choose a design…</option>
