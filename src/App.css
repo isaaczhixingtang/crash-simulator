@@ -783,3 +783,67 @@ canvas.painting {
     border-radius: 12px 12px 0 0;
   }
 }
+
+.airlines {
+  margin-top: 12px;
+  border-block: 1px solid #385267;
+  padding: 9px 0;
+}
+.airlines summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.airlines:not([open]) summary svg { transform: rotate(-90deg); }
+.airlines summary span, .airlines button svg {
+  margin-left: auto;
+  color: var(--orange);
+  white-space: nowrap;
+}
+.airlines input {
+  width: 100%;
+  margin: 9px 0 4px;
+  background: #081421;
+  border: 1px solid #476071;
+  border-radius: 6px;
+  padding: 8px;
+  color: white;
+  font-size: 14px;
+}
+.airline-list { max-height: min(185px, 23dvh); overflow: auto; }
+.airline-list h3 {
+  margin: 8px 0 4px;
+  color: #97afc0;
+  font: 600 10px Inter, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 1.4px;
+}
+.airline-list button {
+  justify-content: flex-start;
+  width: 100%;
+  background: #192c3d;
+  margin-bottom: 3px;
+  font-size: 13px;
+  text-align: left;
+}
+.airline-list button:hover, .airline-list button[aria-pressed=true] {
+  background: #28445b;
+  border-color: var(--orange);
+}
+.airline-list i {
+  position: static;
+  border-radius: 0;
+  flex-shrink: 0;
+  width: 30px;
+  height: 17px;
+  clip-path: polygon(0 100%, 45% 0, 94% 0, 100% 100%);
+}
+.airlines a { display: inline-block; margin-top: 7px; font-size: 12px; color: #acdafa; }
+@media (max-width: 760px) {
+  .airlines input { font-size: 16px; }
+  .airline-list { max-height: 118px; }
+  .airline-list button { min-height: 38px; }
+}

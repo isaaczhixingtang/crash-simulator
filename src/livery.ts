@@ -1,3 +1,5 @@
+import { byId } from "./airlines";
+import { drawAirline } from "./airlinePaint";
 import * as T from "three";
 
 export const patterns = ["Factory", "None", "Stripe", "Sweep"] as const;
@@ -8,6 +10,7 @@ export type PaintLayer =
 export type Segment = { layer: PaintLayer; points: Point[] };
 export type Stroke = { color: string; size: number; segments: Segment[] };
 export type Livery = {
+  airline?: string;
   base: string;
   primary: string;
   accent: string;
@@ -61,6 +64,7 @@ export function loadLivery(id: number): Livery | undefined {
       !Array.isArray(value.strokes)
     )
       return;
+    if (value.airline && !byId.has(value.airline)) delete value.airline;
     value.strokes = value.strokes.filter(
       (stroke) =>
         stroke &&
@@ -100,7 +104,7 @@ export function saveLivery(id: number, value: Livery | undefined) {
 
 export type LiveryLayer = NonNullable<ReturnType<typeof makeLayer>>;
 
-export function makeLayer(value: Livery, layer: PaintLayer) {
+export function makeLayer(value: Livery, layer: PaintLayer, aircraft: number) {
   if (typeof document === "undefined") return;
   const canvas = document.createElement("canvas");
   const w = (canvas.width = layer === "body" ? 2048 : 512);
@@ -150,6 +154,8 @@ export function makeLayer(value: Livery, layer: PaintLayer) {
         ctx.restore();
       }
     }
+    const airline = value.airline && byId.get(value.airline);
+    if (airline) drawAirline(ctx, airline, value, layer, aircraft);
     for (const stroke of value.strokes) {
       ctx.strokeStyle = ctx.fillStyle = stroke.color;
       ctx.lineWidth = stroke.size * h;

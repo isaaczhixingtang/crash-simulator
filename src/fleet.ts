@@ -214,7 +214,7 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
   const layers = new Map<PaintLayer, LiveryLayer>();
   function layer(key: PaintLayer) {
     if (!custom || livery) return;
-    const entry = layers.get(key) ?? makeLayer(custom, key);
+    const entry = layers.get(key) ?? makeLayer(custom, key, id);
     if (entry) layers.set(key, entry);
     return entry;
   }
@@ -1587,7 +1587,9 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
             [0.82, 1.23],
             [0.77, 1.3],
           ],
-          id === 12 ? white : blue,
+          id === 12 || (!livery && custom?.airline && ["EK", "LH", "QF", "SQ", "CX", "TK"].includes(custom.airline))
+            ? white
+            : blue,
           "paint",
         );
         nacelle(
