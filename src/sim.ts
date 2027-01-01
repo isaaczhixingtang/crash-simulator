@@ -146,6 +146,8 @@ export class Sim {
   }
 
   private cockpitLossAge = 0;
+  private tailSpin = 0;
+  private tailOnSurface = false;
   private encounters: Encounter[] = [];
   private punctured = new Set<Part>();
   private structureContacts = new Map<Structure, Set<ContactSurface>>();
@@ -914,6 +916,8 @@ export class Sim {
       fuel: 1,
       windshearStarted: 0,
       cockpitLossAge: 0,
+      tailSpin: 0,
+      tailOnSurface: false,
       inCabin: false,
       cabinCrash: false,
       time: 0,
@@ -1985,6 +1989,22 @@ export class Sim {
     const jammedAileron =
       this.events.has("Hard-over aileron") && wings.some((q) => q.side === 1);
     this.stall = speed < vs && !this.ground;
+    // Concorde's stabilizer slots represent wing elevons. A collision can
+    // release a conventional tail without recording a Tail separation event.
+    if (this.parts[4].loose && this.ground) this.tailOnSurface = true;
+    const tailless =
+      p.id !== 7 && this.parts[4].loose && !this.parts[0].loose &&
+      !this.tailOnSurface && !this.water && this.filmFrame < 0;
+    if (tailless) {
+      if (!this.tailSpin) {
+        // Retain the initial turn direction even as the pilot banks against it.
+        const slip = this.vel.x * Math.cos(this.yaw) - this.vel.z * Math.sin(this.yaw);
+        const turn = this.impactSpin.y + Math.sin(this.roll) + slip / Math.max(speed, 1);
+        this.tailSpin = (turn < 0 ? -1 : 1) * (0.1 + 0.2 * Math.min(1, Math.abs(turn)));
+      }
+      this.tailSpin += (Math.sign(this.tailSpin) * 0.8 - this.tailSpin) * dt *
+        clamp(speed / vs, 0.5, 2);
+    }
     const elevator = this.events.has("Elevator jam")
       ? 0.31
       : clamp(down("arrowdown") - down("arrowup") + (pilot ? my : 0));
@@ -1999,8 +2019,9 @@ export class Sim {
           ((rate *
             (c?.water ? 0.16 : c && !c.groundStart ? 0.24 : 0.52) *
             elevator *
-            live("stabilizer").length) /
+            (tailless ? 0 : live("stabilizer").length)) /
             2 -
+            (tailless ? 0.18 + 0.65 * Math.abs(this.tailSpin) : 0) -
             (this.events.has("Trim runaway") && !this.ground ? 0.085 : 0) -
             (this.stall ? 0.28 : 0) +
             (turbulence ? 0.44 * Math.sin(this.time * 8.3) : 0) -
@@ -2021,10 +2042,10 @@ export class Sim {
         this.roll * (this.ground ? 4 : 0.32));
     this.yaw +=
       dt *
-      (rudder * 0.37 * rate * live("fin").length -
+      ((tailless ? this.tailSpin : rudder * 0.37 * rate * live("fin").length) -
         tire * 0.13 +
         (p.n > 1 ? (imbalance * this.throttle * 0.22) / p.n : 0) +
-        Math.sin(this.roll) * 0.52);
+        Math.sin(this.roll) * (tailless ? 0.1 : 0.52));
     if (this.belly) {
       this.pitch *= 0.85;
       this.roll *= 0.85;
@@ -2284,6 +2305,7 @@ export class Sim {
     }
     if (this.belly) this.scrape(speed);
 
+    let surfaceContact = false;
     let coreContact = false;
     let waterContact = false;
     for (const q of this.parts) {
@@ -2435,6 +2457,7 @@ export class Sim {
         !(this.ground && q.kind === "gear") &&
         !(controlled && !dry && !water && h <= floor + 0.04)
       ) {
+        surfaceContact = true;
         const strike = contact?.point ?? x;
         const normal =
           this.map === 2 || (this.map === 3 && !water)
@@ -2603,6 +2626,7 @@ export class Sim {
     for (const building of this.scrapeLoads.keys())
       if (!("bounds" in building) && !touchingBuildings.has(building))
         this.scrapeLoads.delete(building);
+    if (surfaceContact && this.parts[4].loose) this.tailOnSurface = true;
     if (waterContact) this.finishDitch();
     for (const [leader, members] of this.assemblies) {
       for (const member of members) {

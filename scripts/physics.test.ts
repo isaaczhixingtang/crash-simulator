@@ -61,6 +61,57 @@ const fresh = () => new Sim(fleet[0], 0, airport);
 function advance(s: Sim, n: number, keys: string[] = []) {
   for (let i = 0; i < n; i++) s.step(keys);
 }
+test("airborne tail loss diverges despite recovery input and replays after reset", (t) => {
+  const s = fresh();
+  const fly = () => {
+    const tail = s.parts[4];
+    const input = ["arrowdown", "e"];
+    s.step(input, 0, 1, "Tail separation");
+    const start = tail.mesh.position.clone();
+    advance(s, 44, input);
+    const early = [s.pitch, s.yaw, s.pos.y, s.vel.y];
+    advance(s, 90, input);
+    const late = [s.pitch, s.yaw, s.pos.y, s.vel.y];
+    t.diagnostic("pitch rad, yaw rad, altitude m, vertical m/s " +
+      JSON.stringify({ "0.5s": early, "1.5s": late }));
+    assert(tail.loose && tail.mesh.visible && tail.mesh.position.distanceTo(start) > 10);
+    assert(!s.impact && !s.ground && s.pos.y > 20);
+    assert(early[0] < -0.12 && early[1] > 0.04);
+    assert(s.pitch < -0.6 && s.yaw > 0.25 && s.vel.y < -30);
+    return [early, late, tail.mesh.position.toArray()];
+  };
+  const first = fly();
+  s.reset();
+  assert.deepEqual(fly(), first);
+  s.reset();
+  advance(s, 90);
+  assert.equal(s.pos.y, 90);
+  assert.equal(s.yaw, 0);
+  s.dispose();
+});
+test("tail damage follows the detached assembly and initial bank", () => {
+  for (const bank of [-0.1, 0.1]) {
+    const s = fresh();
+    s.roll = bank;
+    s.crush(s.parts[4], s.parts[4].mesh.position, new T.Vector3(0, 1, 0), 2);
+    advance(s, 90, ["arrowdown", bank > 0 ? "e" : "q"]);
+    assert(s.parts[4].loose && !s.parts[0].loose);
+    assert(s.pitch < -0.3 && s.yaw * Math.sign(bank) > 0.15);
+    s.dispose();
+  }
+});
+test("partial tail damage and Concorde avoid conventional tail instability", () => {
+  for (const id of [0, 7]) {
+    const s = new Sim(fleet[id], 0, airport);
+    if (id === 7) s.trigger("Tail separation");
+    else s.detach(s.parts.find((q) => q.kind === "stabilizer")!, 20);
+    const pitch = s.pitch;
+    advance(s, 90);
+    assert.equal(s.pitch, pitch);
+    assert.equal(s.yaw, 0);
+    s.dispose();
+  }
+});
 test("27 unique aircraft launch level with correct engine and gear counts, then climb", () => {
   assert.equal(new Set(fleet.map((a) => a.name)).size, 27);
   for (const p of fleet) {

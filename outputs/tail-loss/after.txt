@@ -1,0 +1,13 @@
+✔ airborne tail loss diverges despite recovery input and replays after reset (171.7115ms)
+ℹ pitch rad, yaw rad, altitude m, vertical m/s {"0.5s":[-0.27981380260976485,0.16894431170733049,86.87633478648647,-13.885453784611084],"1.5s":[-0.8934591278780251,0.8360909659661925,47.35699712727696,-68.76361941397958]}
+ℹ pitch rad, yaw rad, altitude m, vertical m/s {"0.5s":[-0.27981380260976485,0.16894431170733049,86.87633478648647,-13.885453784611084],"1.5s":[-0.8934591278780251,0.8360909659661925,47.35699712727696,-68.76361941397958]}
+✔ tail damage follows the detached assembly and initial bank (111.302167ms)
+✔ partial tail damage and Concorde avoid conventional tail instability (120.474375ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 702.686625
