@@ -11,7 +11,7 @@ import { world, height } from "../src/world";
 import { structureContact } from "../src/structure-contact";
 import { houseContact } from "../src/village";
 import { moveSwimmer, seabed, swimEye } from "../src/water";
-import { groundCorrection } from "../src/ground-contact";
+import { firstContact, groundCorrection } from "../src/ground-contact";
 // Existing flight and crash scenarios start in the air deliberately.
 class Sim extends FlightSim {
   override reset() {
@@ -157,6 +157,7 @@ test("gear absorbs gentle touchdown and allows rotation", () => {
   s.vel.y = -2;
   advance(s, 45);
   assert(s.ground);
+  assert.equal(s.firstImpact, undefined);
   assert(s.parts.every((q) => q.hp === 1));
   advance(s, 60, ["arrowdown"]);
   assert(!s.ground && s.pos.y > 6);
@@ -207,6 +208,7 @@ test("forest valley terrain and water impact without ignition", () => {
   const s = new Sim(fleet[0], 3);
   advance(s, 110, ["arrowup"]);
   advance(s, 151);
+  assert.equal(s.firstImpact, undefined);
   assert(
     s.water &&
       s.particles.some((a) => a.type === "water") &&
@@ -2465,6 +2467,60 @@ test("mountain and island pines react at terrain elevation", () => {
   }
 });
 
+test("crossing time precedes load, with stable ties regardless of collection order", () => {
+  const early = { fraction: 0.2, load: 18, gap: -0.1, index: 5 };
+  const heavy = { fraction: 0.205, load: 25, gap: -0.2, index: 3 };
+  const late = { fraction: 0.6, load: 60, gap: -0.3, index: 0 };
+  assert.equal(firstContact([late, early]), early);
+  const hits = [early, late, heavy, { ...heavy, index: 4 }];
+  assert.equal(firstContact(hits), heavy);
+  assert.equal(firstContact(hits.reverse()), heavy);
+});
+
+test("first damage follows the aircraft axes and replays after reset", () => {
+  for (const id of [0, 17, 25]) {
+    const s = new Sim(fleet[id], 0, airport);
+    const crash = (pitch: number, roll: number) => {
+      s.reset();
+      assert.equal(s.firstImpact, undefined);
+      s.fuel = 0;
+      s.pitch = pitch;
+      s.roll = roll;
+      s.pos.set(
+        0,
+        pitch ? s.p.l * 0.31 : roll ? s.p.w * 0.28 : s.p.r * 1.12,
+        0,
+      );
+      s.vel.set(0, pitch ? -30 : -23, -72);
+      for (let i = 0; i < 55 && !s.firstImpact; i++) s.step([]);
+      const first = s.firstImpact;
+      assert(first && first.part.hp < 1, s.p.name);
+      return [
+        first.length,
+        first.height,
+        first.part.kind,
+        first.local.toArray(),
+        s.parts.map((q) => q.hp),
+      ];
+    };
+    const nose = crash(-0.65, 0);
+    assert.equal(nose[0], "front");
+    assert.equal(crash(0.65, 0)[0], "rear");
+    assert.equal(crash(0, Math.PI)[1], "top");
+    const belly = crash(0, 0);
+    assert.equal(belly[1], "bottom");
+    if (id === 0) assert.equal(belly[2], "engine");
+    if (id === 25) {
+      const core = s.parts[0];
+      assert.equal(s.firstImpact?.part, core);
+      assert(s.parts.slice(1).every((q) => q.hp > core.hp));
+      assert(s.parts.slice(1).some((q) => q.hp < 1));
+    }
+    assert.deepEqual(crash(-0.65, 0), nose);
+    s.dispose();
+  }
+});
+
 test("belly tears retain underside triangles, spare the crown and clean up on replay", () => {
   const s = new Sim(fleet[25], 0, airport);
   const skid = () => {
@@ -2472,6 +2528,7 @@ test("belly tears retain underside triangles, spare the crown and clean up on re
     s.vel.set(0, -6, -83);
     s.throttle = 0.3;
     advance(s, 4);
+    assert.equal(s.firstImpact?.height, "bottom");
     const flap = s.hinges.joints[0];
     assert(flap && !flap.part && flap.owner === s.parts[0]);
     assert(flap.anchor.y < -s.p.r * 0.5);
@@ -2512,9 +2569,13 @@ test("a rolled wingtip swings with its separated parent then breaks free on the 
   s.step([]);
   const joint = s.hinges.joints.find((j) => j.part);
   assert(joint?.part && joint.part.side === -1);
+  const first = s.firstImpact;
+  assert.equal(first?.part, joint.part);
+  assert(!joint.owner.loose);
   assert(s.parts.filter((q) => q.side === 1).every((q) => q.hp === 1));
   const angle = joint.angle;
   advance(s, 35);
+  assert.equal(s.firstImpact, first);
   assert(joint.owner.loose && s.hinges.joints.includes(joint));
   assert(Math.abs(joint.angle - angle) > 0.1);
   const anchor = joint.owner.mesh.localToWorld(joint.anchor.clone());

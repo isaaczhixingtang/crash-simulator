@@ -14,6 +14,8 @@ import { height, world } from "./world";
 import { Fragments } from "./fragments";
 import { Hinges } from "./hinges";
 import {
+  damageZone,
+  firstContact,
   skinContact,
   groundCorrection,
   includeGroundContacts,
@@ -83,6 +85,15 @@ const up = new V(0, 1, 0);
 export const dt = 1 / 90;
 type Structure = { bounds: T.Box3; broken: boolean };
 type Part = ReturnType<typeof model>[number];
+function toughness(q: Part) {
+  return q.kind === "gear"
+    ? 10
+    : q.kind === "core"
+      ? 49
+      : q.kind === "wing"
+        ? 19
+        : 26;
+}
 type Obstacle = ReturnType<typeof world>["objects"][number];
 export const clamp = (v: number, a = -1, b = 1) => Math.min(b, Math.max(a, v));
 export class Sim {
@@ -738,6 +749,10 @@ export class Sim {
     this.map = map;
     this.livery = mission(map) ? undefined : livery ?? undefined;
     this.parts = model(p, mission(map), this.livery);
+    for (const q of this.parts.slice(0, 5)) {
+      q.intact.computeBoundingBox();
+      this.hullBounds.union(q.intact.boundingBox!.clone().translate(q.home));
+    }
     this.env = env;
     for (const part of this.parts.filter((q) => q.kind === "gear")) {
       for (const side of [-1, 1]) {
@@ -772,6 +787,8 @@ export class Sim {
   touchdown = 0;
   belly = false;
   readonly hinges = new Hinges();
+  private readonly hullBounds = new T.Box3();
+  firstImpact?: ReturnType<typeof damageZone> & { part: Part; local: T.Vector3 };
   private groundTears = new Set<Part>();
   private wear = 0;
   private sink = 0;
@@ -832,7 +849,106 @@ export class Sim {
       chips,
     );
   }
-  private scrape(speed: number) {
+  private initialContacts(
+    start: T.Vector3,
+    attitude: T.Quaternion,
+    end: T.Vector3,
+    rot: T.Quaternion,
+    velocity: T.Vector3,
+    speed: number,
+    controlled: boolean,
+    floor: number,
+    contacts: Map<Part, ReturnType<typeof skinContact>>,
+  ) {
+    const inverse = rot.clone().invert();
+    const hits = [];
+    for (const [index, part] of this.parts.entries()) {
+      if (part.loose || !part.mesh.visible || part.kind === "gear") continue;
+      const x = part.mesh.position;
+      const h = height(this.map, x.x, x.z);
+      if ((this.map === 3 && h === 0) || x.y - h >= part.size.length() * 1.5)
+        continue;
+      const skid = controlled && index < 5 && h <= floor + 0.04;
+      const engine = controlled && part.kind === "engine";
+      if (skid && (!this.belly || speed < 1)) continue;
+      if (
+        controlled &&
+        !skid &&
+        !engine &&
+        part.kind !== "wing" &&
+        h <= floor + 0.04
+      )
+        continue;
+      const contact = skinContact(this.map, part.mesh);
+      contacts.set(part, contact);
+      const { point, gap } = contact;
+      const local = point.clone().sub(this.pos).applyQuaternion(inverse);
+      const previous = local.clone().applyQuaternion(attitude).add(start);
+      // Undo the skid support correction for crossing time and closing speed.
+      const depth = gap + end.y - this.pos.y;
+      if (!skid && depth > 0.04) continue;
+      if (depth <= 0.04 && gap > 0.04) contact.gap = depth;
+      const before = previous.y - height(this.map, previous.x, previous.z);
+      const fraction =
+        before <= 0.04
+          ? 0
+          : depth >= before
+            ? 1
+            : Math.min(1, (before - 0.04) / (before - depth));
+      const normal = this.surfaceNormal(point);
+      const closing = Math.max(0, -velocity.dot(normal));
+      const slide = Math.sqrt(Math.max(0, speed ** 2 - closing ** 2));
+      const load = engine
+        ? 14 + speed * 0.14
+        : closing +
+          slide * (part.kind === "wing" || part.kind === "engine" ? 0.3 : 0.24);
+      if (load > 2 || skid)
+        hits.push({
+          part,
+          index,
+          point,
+          gap,
+          local,
+          fraction,
+          load,
+          skid,
+          ...damageZone(this.hullBounds, local),
+        });
+    }
+    const primary = firstContact(hits);
+    if (!primary) return;
+    const { part, local, length, height: band } = primary;
+    this.firstImpact = { part, local, length, height: band };
+    const loads = new Map<Part, number>();
+    for (const hit of hits) {
+      const same = hit.length === length && hit.height === band;
+      const proximity = 1 / (1 + hit.local.distanceTo(local) / this.p.r);
+      // Limit secondary loads even on fragile tips, for this tick only.
+      loads.set(
+        hit.part,
+        hit === primary
+          ? hit.load
+          : Math.min(
+              hit.load,
+              primary.load,
+              (primary.load * toughness(hit.part)) / toughness(part),
+            ) *
+              ((same ? 0.21 : 0.1) + 0.28 * proximity),
+      );
+    }
+    return { primary, loads };
+  }
+  private surfaceNormal(point: T.Vector3) {
+    const { x, z } = point;
+    return this.map === 2 || this.map === 3
+      ? new V(
+          height(this.map, x - 1, z) - height(this.map, x + 1, z),
+          2,
+          height(this.map, x, z - 1) - height(this.map, x, z + 1),
+        ).normalize()
+      : up;
+  }
+  private scrape(speed: number, first?: { part: Part; point: T.Vector3 }) {
     if (speed < 1) return;
     const r = this.p.r;
     const contact = this.pos.clone();
@@ -863,7 +979,7 @@ export class Sim {
       const lowest = Math.min(...contacts.map((a) => a.gap));
       const strip = contacts.filter((a) => a.gap <= lowest + r * 0.16);
       if (!strip.length) return;
-      const { q, point } = strip[cut % strip.length];
+      const { q, point } = first ? { q: first.part, point: first.point } : strip[cut % strip.length];
       const chunk = cut % 4 === 0;
       const radius =
         r * (chunk ? 0.72 + this.sink * 0.012 : 0.23 + this.rand() * 0.15);
@@ -912,6 +1028,7 @@ export class Sim {
     this.wear = this.sink = this.cuts = 0;
     this.clearEncounters();
     this.punctured.clear();
+    this.firstImpact = undefined;
     this.groundTears.clear();
     this.hinges.clear();
     Object.assign(this, {
@@ -1424,15 +1541,7 @@ export class Sim {
     dryContact = false,
   ) {
     if (q.loose) return;
-    const tough =
-      (q.kind === "gear"
-        ? 10
-        : q.kind === "core"
-          ? 49
-          : q.kind === "wing"
-            ? 19
-            : 26) *
-      (1 + this.p.r * 0.05);
+    const tough = toughness(q) * (1 + this.p.r * 0.05);
     const freeWater = wet && this.map === 3;
     const limited =
       freeWater &&
@@ -1447,7 +1556,7 @@ export class Sim {
         normal,
         power,
         Math.min(this.p.r, Math.max(q.radius, 0.55 * this.p.r)) *
-          clamp(power / 52, 0.32, 0.94),
+          clamp((power / 52) * (this.firstImpact?.part === q ? 1.18 : 1), 0.32, 0.94),
       );
     }
     if (point && q.hp === 1 && power > 12 && !mission(this.map)) {
@@ -1906,8 +2015,11 @@ export class Sim {
   }
   step(keys: string[], mx = 0, my = 0, event?: EmergencyAction, section = 1) {
     const hadCockpit = !this.controlsLost && !this.player;
+    const c = mission(this.map);
+    const seeking = !this.firstImpact && !c && this.filmFrame < 0;
+    const structures = this.env.houses.length || this.env.towers.length || this.env.base;
     const flightStart =
-      this.env.houses.length || this.env.towers.length || this.env.base
+      seeking || structures
         ? this.pos.clone()
         : undefined;
     const attitudeStart = flightStart
@@ -1915,7 +2027,6 @@ export class Sim {
           new T.Euler(this.pitch, this.yaw, this.roll, "YXZ"),
         )
       : undefined;
-    const c = mission(this.map);
     if (
       c &&
       !this.emergencyActive &&
@@ -2217,6 +2328,7 @@ export class Sim {
     const skid =
       controlled &&
       this.pos.y <= floor + contactHeight + (this.belly ? p.r * 0.3 : 0.04);
+    const approach = seeking && skid ? this.vel.clone() : this.vel;
     if (skid) {
       if (!this.belly) {
         this.sink = Math.max(0, -this.vel.y);
@@ -2309,22 +2421,49 @@ export class Sim {
       }
     }
     this.env.base?.movePatrols(this.time, dt);
-    if (flightStart && flightEnd && attitudeStart)
+    if (structures && flightStart && flightEnd && attitudeStart)
       this.hitStructures(flightStart, flightEnd, attitudeStart, rot);
     if (this.canFire && down("j")) this.env.base?.shoot(this);
     const strike = this.env.base?.step(this, dt);
     if (strike)
       this.hit(strike.part, 78, false, strike.normal, speed, strike.point);
+    const contacts =
+      seeking && (!this.ground || skid)
+        ? new Map<Part, ReturnType<typeof skinContact>>()
+        : undefined;
+    const initial =
+      contacts && flightStart && flightEnd && attitudeStart
+        ? this.initialContacts(
+            flightStart,
+            attitudeStart,
+            flightEnd,
+            rot,
+            approach,
+            speed,
+            controlled,
+            floor,
+            contacts,
+          )
+        : undefined;
+    const primary = initial?.primary;
+    const ordered = primary
+      ? [primary.part, ...this.parts.filter((q) => q !== primary.part)]
+      : this.parts;
     if (controlled) {
-      for (const q of this.parts) {
+      for (const q of ordered) {
         if (q.loose || !q.mesh.visible) continue;
         if (
           (q.kind === "engine" || q.kind === "gear") &&
-          q.mesh.position.y - q.radius <= floor + 0.04
+          (q.mesh.position.y - q.radius <= floor + 0.04 || initial?.loads.has(q))
         ) {
           if (!c && q.kind === "engine") {
-            const contact = skinContact(this.map, q.mesh);
+            const contact = contacts?.get(q) ?? skinContact(this.map, q.mesh);
             if (contact.gap > 0.04) continue;
+            if (initial && q !== primary?.part) {
+              const load = initial.loads.get(q);
+              if (load) this.hit(q, load, false, up, speed, contact.point, true);
+              continue;
+            }
             this.groundTear(
               q,
               contact.point,
@@ -2337,12 +2476,12 @@ export class Sim {
         }
       }
     }
-    if (this.belly) this.scrape(speed);
+    if (this.belly && (!primary || primary.skid)) this.scrape(speed, primary);
 
     let surfaceContact = false;
     let coreContact = false;
     let waterContact = false;
-    for (const q of this.parts) {
+    for (const q of ordered) {
       const m = q.mesh,
         x = m.position;
       if (this.carried.has(q) || this.hinges.joints.some((j) => j.part === q))
@@ -2361,7 +2500,7 @@ export class Sim {
         (!this.ground || this.belly);
       const contact =
         dry && x.y - h < q.size.length() * 1.5
-          ? skinContact(this.map, m)
+          ? contacts?.get(q) ?? skinContact(this.map, m)
           : undefined;
       if (q.loose) {
         const inWater =
@@ -2493,36 +2632,33 @@ export class Sim {
       ) {
         surfaceContact = true;
         const strike = contact?.point ?? x;
-        const normal =
-          this.map === 2 || (this.map === 3 && !water)
-            ? new V(
-                height(this.map, strike.x - 1, strike.z) -
-                  height(this.map, strike.x + 1, strike.z),
-                2,
-                height(this.map, strike.x, strike.z - 1) -
-                  height(this.map, strike.x, strike.z + 1),
-              ).normalize()
-            : up;
+        const normal = water ? up : this.surfaceNormal(strike);
         const closing = Math.max(0, -this.vel.dot(normal));
         // Sliding loads are weaker than direct compression. Exposed tips and
         // nacelles catch before a smooth belly does.
         const slide = Math.sqrt(Math.max(0, speed ** 2 - closing ** 2));
         const exposed = q.kind === "wing" || q.kind === "engine";
         const force =
+          (dry ? initial?.loads.get(q) : undefined) ??
           closing +
-          (c
-            ? speed * (water ? 0.52 : q.kind === "gear" ? 0.07 : 0.27)
-            : slide *
-              (water
-                ? exposed
-                  ? 0.55
-                  : 0.51
-                : q.kind === "gear"
-                  ? 0.07
-                  : exposed
-                    ? 0.3
-                    : 0.24));
-        if (water && this.map === 3 && this.filmFrame < 0 && !this.waterBreakup) {
+            (c
+              ? speed * (water ? 0.52 : q.kind === "gear" ? 0.07 : 0.27)
+              : slide *
+                (water
+                  ? exposed
+                    ? 0.55
+                    : 0.51
+                  : q.kind === "gear"
+                    ? 0.07
+                    : exposed
+                      ? 0.3
+                      : 0.24));
+        if (
+          water &&
+          this.map === 3 &&
+          this.filmFrame < 0 &&
+          !this.waterBreakup
+        ) {
           // Capture approach conditions before the first water impulse slows the hull.
           this.reactions.safeDitch = ditchingResult(this, this.vel.y) === "Safe ditching";
           this.waterBreakup =

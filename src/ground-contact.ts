@@ -118,3 +118,23 @@ export function skinContact(map: number, mesh: T.Mesh, targetZ = 0, band = 0) {
   }
   return { point: best, gap };
 }
+
+// The fuselage defines the grid. Tall fins and underslung engines project
+// into the outer bands without shifting the cabin's centre line.
+export function damageZone(bounds: T.Box3, local: T.Vector3) {
+  const { y, z } = bounds.getParameter(local, new T.Vector3());
+  return {
+    length: z < 1 / 3 ? "front" : z > 2 / 3 ? "rear" : "middle",
+    height: y < 1 / 3 ? "bottom" : y > 2 / 3 ? "top" : "middle",
+  };
+}
+
+export function firstContact<
+  T extends { fraction: number; load: number; gap: number; index: number },
+>(hits: T[]) {
+  // Compare against the earliest crossing, avoiding non-transitive pairwise ties.
+  const first = Math.min(...hits.map((h) => h.fraction));
+  return hits
+    .filter((h) => h.fraction <= first + 0.01)
+    .sort((a, b) => b.load - a.load || a.gap - b.gap || a.index - b.index)[0];
+}
