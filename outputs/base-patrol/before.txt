@@ -1,0 +1,61 @@
+✖ Military Base patrols hit the player and spare ground assets before and after restart (1084.884666ms)
+✖ Military Base patrols skip alternate, out-of-range and post-crash passes (298.974ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 0
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1937.421833
+
+✖ failing tests:
+
+test at scripts/physics.test.ts:2745:1
+✖ Military Base patrols hit the player and spare ground assets before and after restart (1084.884666ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + [
+  +   'launcher',
+  +   'tank',
+  +   'cannon',
+  +   'tank',
+  +   'parked'
+  + ]
+  - []
+  
+      at run (/privatescripts/physics.test.ts:2778:14)
+      at TestContext.<anonymous> (/privatescripts/physics.test.ts:2791:22)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.start (node:internal/test_runner/test:1003:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'launcher', 'tank', 'cannon', 'tank', 'parked' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at scripts/physics.test.ts:2797:1
+✖ Military Base patrols skip alternate, out-of-range and post-crash passes (298.974ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  2 !== 1
+  
+      at TestContext.<anonymous> (/privatescripts/physics.test.ts:2810:12)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 2,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -1,0 +1,10 @@
+✔ Military Base patrols hit the player and spare ground assets before and after restart (721.455375ms)
+✔ Military Base patrols skip alternate, out-of-range and post-crash passes (225.214166ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1294.379375
