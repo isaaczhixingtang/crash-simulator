@@ -2788,3 +2788,46 @@ test("Military Base collisions damage both aircraft and scale with impact", () =
     s.dispose();
   }
 });
+
+test("Military Base player cannon leads patrols, hits tanks and resets", () => {
+  const s = new FlightSim(fleet[8], 4);
+  const base = s.env.base!;
+  const rounds = () => base.shots.filter((q) => q.player && q.mesh.visible);
+  try {
+    for (let run = 0; run < 2; run++) {
+      s.reset();
+      assert.equal(rounds().length, 0);
+      assert.equal(base.sight(s).target, base.patrols[0]);
+      for (let i = 0; i < 24; i++) s.step(["j"]);
+      assert.equal(rounds().length, 2);
+      for (let i = 0; i < 34; i++) s.step([]);
+      assert(base.patrols[0].broken);
+      assert.equal(s.destroyed, 1);
+      assert(s.parts.every((q) => q.hp === 1));
+    }
+    s.reset();
+    s.pos.set(63, 2, 540);
+    s.step(["j"]);
+    for (let i = 0; i < 20; i++) s.step([]);
+    assert(base.vehicles.some((v) => v.kind === "tank" && v.broken));
+    assert.equal(rounds().length, 0);
+    s.parts[1].loose = true;
+    s.step(["j"]);
+    assert.equal(rounds().length, 0);
+  } finally {
+    s.dispose();
+  }
+});
+
+test("Player cannon is restricted to military aircraft at the base", () => {
+  const civilian = new FlightSim(fleet[0], 4);
+  const fighter = new FlightSim(fleet[8], 0, airport);
+  try {
+    civilian.step(["j"]);
+    assert(!civilian.canFire && !fighter.canFire);
+    assert(!civilian.env.base!.shots.some((q) => q.player));
+  } finally {
+    civilian.dispose();
+    fighter.dispose();
+  }
+});

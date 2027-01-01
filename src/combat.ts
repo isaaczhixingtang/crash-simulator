@@ -121,7 +121,7 @@ function aim(target: Target) {
   return center;
 }
 
-function groundHit(
+function targetHit(
   sim: Sim,
   target: Target,
   from: T.Vector3,
@@ -133,6 +133,7 @@ function groundHit(
     const tree = target.tree;
     if (
       !tree ||
+      target.center.distanceToSquared(to) > 144 ||
       new T.Line3(from, to)
         .closestPointToPoint(target.center, true, new V())
         .distanceTo(target.center) > 1
@@ -184,9 +185,11 @@ export function combat(root: T.Group, vehicles: Vehicle[]) {
       age: 0,
       target: undefined as Target | undefined,
       tank: false,
+      player: false,
     };
   });
-  let nextTank = 0,
+  let nextPlayer = 0,
+    nextTank = 0,
     nextJet = 0,
     sortie = 0,
     ground = 0,
@@ -212,9 +215,75 @@ export function combat(root: T.Group, vehicles: Vehicle[]) {
     });
   }
 
+  const muzzleSpeed = 920;
+  function targets(sim: Sim): Target[][] {
+    return [vehicles, sim.env.houses, sim.env.towers, sim.env.objects];
+  }
+
+  // Assist only within four degrees of the nose. The sight marks the target,
+  // while the cannon leads moving aircraft by the round's travel time.
+  function sight(sim: Sim) {
+    const forward = new V(0, 0, -1).applyQuaternion(
+      sim.parts[0].mesh.quaternion,
+    );
+    const point = sim.pos.clone().addScaledVector(forward, 500);
+    let target: Target | undefined;
+    let best = Math.cos((4 * Math.PI) / 180);
+    const offset = new V();
+    for (const group of targets(sim)) {
+      for (const candidate of group) {
+        if (candidate.broken) continue;
+        const center = aim(candidate);
+        offset.subVectors(center, sim.pos);
+        if (offset.lengthSq() > 1000 ** 2) continue;
+        const alignment = offset.normalize().dot(forward);
+        if (alignment > best) {
+          best = alignment;
+          point.copy(center);
+          target = candidate;
+        }
+      }
+    }
+    return { point, target, forward };
+  }
+
+  function shoot(sim: Sim) {
+    if (sim.time < nextPlayer) return;
+    const shot = shots.find((s) => !s.mesh.visible);
+    if (!shot) return;
+    nextPlayer = sim.time + 0.125;
+    const { point, target, forward } = sight(sim);
+    const origin = shot.mesh.position
+      .copy(sim.pos)
+      .addScaledVector(forward, sim.p.l / 2);
+    if (target && "kind" in target && target.kind === "patrol") {
+      const index = patrols.indexOf(target);
+      for (let i = 0; i < 3; i++)
+        point.copy(
+          patrolPosition(
+            index,
+            sim.time + origin.distanceTo(point) / muzzleSpeed,
+          ),
+        );
+    }
+    shot.player = true;
+    shot.tank = false;
+    shot.target = undefined;
+    shot.age = 0;
+    shot.velocity
+      .subVectors(point, origin)
+      .normalize()
+      .multiplyScalar(muzzleSpeed);
+    shot.mesh.lookAt(point);
+    shot.mesh.material.color.setHex(0x72ffde);
+    shot.mesh.visible = true;
+    sim.emit(origin, "spark", 4, 5);
+  }
+
   function launch(sim: Sim, source: Vehicle, target?: Target) {
     const shot = shots.find((s) => !s.mesh.visible);
     if (!shot) return;
+    shot.player = false;
     shot.tank = source.kind === "tank";
     const origin = source.bounds.getCenter(shot.mesh.position);
     if (source.gun) origin.copy(source.gun.position);
@@ -240,6 +309,7 @@ export function combat(root: T.Group, vehicles: Vehicle[]) {
   }
 
   function resetCombat() {
+    nextPlayer = 0;
     nextTank = 1;
     nextJet = 0.55;
     sortie = ground = salvo = 0;
@@ -304,8 +374,7 @@ export function combat(root: T.Group, vehicles: Vehicle[]) {
         from = to.clone();
       to.addScaledVector(shot.velocity, dt);
       shot.age += dt;
-      const hit = aircraftHit(sim, from, to, dt);
-      const target = shot.target;
+      const hit = !shot.player && aircraftHit(sim, from, to, dt);
       if (hit) {
         sim.hit(
           hit.part,
@@ -317,17 +386,30 @@ export function combat(root: T.Group, vehicles: Vehicle[]) {
         );
         sim.emit(hit.point, "spark", 25, 22);
         sim.emit(hit.point, "fire", 12, 12);
-      } else if (target) {
-        const point = groundHit(sim, target, from, to, shot.velocity);
-        if (point) {
-          if (target.broken) sim.destroyed++;
-          sim.emit(point, "fire", 65, 30);
-          sim.emit(point, "smoke", 44, 15);
-          sim.emit(point, "masonry", 24, 22, 0x494635);
-        } else if (to.y > 0 && shot.age < 3) continue;
-      } else if (to.y > 0 && shot.age < 3) continue;
+      } else {
+        const groups = shot.player
+          ? targets(sim)
+          : shot.target
+            ? [[shot.target]]
+            : [];
+        let impact = false;
+        for (const group of groups) {
+          for (const target of group) {
+            const point = targetHit(sim, target, from, to, shot.velocity);
+            if (!point) continue;
+            if (target.broken) sim.destroyed++;
+            sim.emit(point, "fire", 65, 30);
+            sim.emit(point, "smoke", 44, 15);
+            sim.emit(point, "masonry", 24, 22, 0x494635);
+            impact = true;
+            break;
+          }
+          if (impact) break;
+        }
+        if (!impact && to.y > 0 && shot.age < (shot.player ? 1.2 : 3)) continue;
+      }
       shot.mesh.visible = false;
     }
   }
-  return { patrols, shots, movePatrols, resetCombat, fire };
+  return { patrols, shots, movePatrols, resetCombat, fire, shoot, sight };
 }

@@ -362,6 +362,28 @@ kbd {
   font: 32px monospace;
   text-shadow: 0 1px 3px #000;
 }
+.gunsight {
+  transform: translate(-50%, -50%);
+  width: 32px;
+  line-height: 32px;
+  text-align: center;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  box-shadow: 0 0 4px #071422;
+}
+.gunsight.locked {
+  color: #7affab;
+}
+.gunsight span {
+  position: absolute;
+  top: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #071422df;
+  padding: 4px 8px;
+  border-radius: 4px;
+  font: 700 11px Inter, sans-serif;
+}
 .hud {
   bottom: 48px;
   gap: 3vw;
