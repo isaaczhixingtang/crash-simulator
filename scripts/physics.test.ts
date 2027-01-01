@@ -480,6 +480,102 @@ test("fires burn through their target and leave the other systems intact", () =>
   }
 });
 
+test("the blast cloud clears but the engine-side opening persists until reset", () => {
+  const s = fresh();
+  const engine = s.target("Engine fire")!;
+  const hull = s.parts[0];
+  const r = s.p.r;
+  const blocked = (side: number) => {
+    hull.mesh.updateMatrixWorld();
+    const origin = new T.Vector3(side * 2 * r, 0.16 * r, engine.home.z)
+      .sub(hull.home)
+      .applyMatrix4(hull.mesh.matrixWorld);
+    const direction = new T.Vector3(-side, 0, 0).applyQuaternion(hull.mesh.quaternion);
+    return new T.Raycaster(origin, direction, 0, 1.6 * r)
+      .intersectObject(hull.mesh, false).length > 0;
+  };
+  const cloud = () => s.particles.filter((p) => p.type === "blast");
+  s.trigger("Engine fire");
+  assert(blocked(engine.side) && !cloud().length);
+  s.detach(engine, 36);
+  assert(!blocked(engine.side) && blocked(-engine.side));
+  assert(cloud().length > 0);
+  advance(s, 30);
+  assert(cloud().some((p) => p.pos.distanceTo(cloud()[0].pos) > r));
+  advance(s, 200);
+  assert(!cloud().length && !blocked(engine.side));
+  s.reset();
+  assert(blocked(engine.side) && hull.skin === hull.intact);
+  s.dispose();
+});
+
+test("only a burning engine blasts on release and repeat blasts exhaust the seam", () => {
+  const s = fresh();
+  const first = s.target("Engine fire")!;
+  const mount = s.parts[first.parent];
+  s.trigger("Engine failure");
+  s.detach(first, 36);
+  assert.equal(s.burst, 0);
+  assert.equal(mount.hp, 1);
+  s.reset();
+  s.trigger("Engine fire");
+  assert.equal(s.burst, 0);
+  assert.equal(mount.skin, mount.intact);
+  advance(s, 420);
+  assert(first.loose && !first.mesh.visible && s.burst > 0);
+  assert(mount.hp < 1 && mount.skin !== mount.intact);
+  const second = s.target("Engine fire")!;
+  assert.equal(s.parts[second.parent].hp, 1);
+  const remaining = s.parts[2].hp;
+  assert(remaining > 0 && remaining < 1 && !s.parts[0].loose);
+  const count = s.particles.length;
+  s.detach(first, 70);
+  assert.equal(s.particles.length, count);
+  assert.equal(s.parts[2].hp, remaining);
+  s.trigger("Engine fire");
+  s.hit(second, 45);
+  assert.equal(s.assemblies.size, 2);
+  assert(s.assemblies.get(s.parts[2])!.includes(s.parts[1]));
+  s.dispose();
+});
+
+test("a weakened seam separates into two moving bodies and replays after reset", () => {
+  const s = fresh();
+  const run = () => {
+    s.reset();
+    assert.equal(s.assemblies.size, 0);
+    assert(s.parts.every((q) => q.skin === q.intact && q.hp === 1));
+    const joint = s.parts[2];
+    s.crush(joint, joint.mesh.position, new T.Vector3(1, 0, 0), 0.75);
+    s.step([], 0, 0, "Engine fire");
+    advance(s, 470);
+    const core = s.parts[0];
+    assert.equal(s.assemblies.size, 2);
+    assert(core.fractureMask && joint.fractureMask);
+    assert(core.vel.distanceTo(joint.vel) > 1);
+    assert(
+      core.mesh.position.distanceTo(joint.mesh.position) >
+        core.home.distanceTo(joint.home),
+    );
+    return [core, joint].map((q) => q.mesh.position.toArray());
+  };
+  assert.deepEqual(run(), run());
+  s.dispose();
+});
+
+test("an aft engine blast damages the tail and leaves the forward cabin intact", () => {
+  const s = new Sim(fleet.find((p) => p.name.includes("Il-62"))!, 0, airport);
+  const engine = s.target("Engine fire")!;
+  s.trigger("Engine fire");
+  s.crush(engine, engine.mesh.position, new T.Vector3(0, 1, 0), 1);
+  assert(s.burst > 0 && !engine.mesh.visible);
+  assert(s.parts[4].hp < 1 && !s.parts[4].loose);
+  assert.notEqual(s.parts[3].skin, s.parts[3].intact);
+  assert.equal(s.parts[2].hp, 1);
+  assert.equal(s.parts[2].skin, s.parts[2].intact);
+  s.dispose();
+});
+
 test("a severed wing keeps creased skin and sheds chips until a hard second impact", () => {
   const s = fresh();
   const wing = s.target("Wing break")!;

@@ -75,6 +75,13 @@ export function aircraftMaterial() {
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
+        "#include <opaque_fragment>",
+        `#ifdef DOUBLE_SIDED
+        if (!gl_FrontFacing) outgoingLight = vec3(0.013, 0.016, 0.021);
+        #endif
+        #include <opaque_fragment>`,
+      )
+      .replace(
         "#include <common>",
         "#include <common>\nvarying vec2 vSurfaceFinish;",
       )

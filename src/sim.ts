@@ -407,6 +407,7 @@ export class Sim {
         break;
       case "Cargo explosion":
         this.emit(q.mesh.position, "fire", 60, 48);
+        this.explosionCloud(q.mesh.position);
         this.burst = 0.85;
         this.detach(q, 98, new V(0, 0, 0));
         this.pitch -= 0.14;
@@ -678,7 +679,6 @@ export class Sim {
       damage / (q.kind === "core" ? 2.15 : q.kind === "hull" ? 1.15 : 0.85);
     if (q.hp > 0) return;
     this.impact ||= this.time || dt;
-    if (q.kind === "engine" || q.kind === "core") q.heat = 2;
     // A severed load path releases its dependents with inherited velocity.
     // Avoid the runway detach response, which brakes pieces against the ground.
     const release = (part: Part, fraction: number) => {
@@ -707,8 +707,10 @@ export class Sim {
       );
       for (const child of this.parts)
         if (this.parts[child.parent] === part) release(child, fraction * 0.42);
+      if (part.kind === "engine" && part.heat === 2) this.engineBlast(part);
     };
     release(q, 0.85);
+    if (q.kind === "engine" || q.kind === "core") q.heat = 2;
   }
   private removeEncounter(e: Encounter) {
     this.encounters.splice(this.encounters.indexOf(e), 1);
@@ -1123,6 +1125,10 @@ export class Sim {
       q.heat = 0;
       q.hp = 1;
       q.mesh.material.color.set(0xffffff);
+      if (q.mesh.material.side === T.DoubleSide) {
+        q.mesh.material.side = T.FrontSide;
+        q.mesh.material.needsUpdate = true;
+      }
       q.mesh.visible = q.kind !== "gear" || this.gearProgress === 1;
       if (q.rotor) q.rotor.rotation.z = 0;
       q.mesh.position.copy(q.home).add(this.pos);
@@ -1204,11 +1210,13 @@ export class Sim {
         (this.parts[0].loose && (type === "fire" || type === "smoke")
           ? 0.48
           : 1) *
-        (type === "smoke"
-          ? 1 + 1.9 * t
-          : type === "fire"
-            ? 1 + Math.sin(t * 3)
-            : 1) *
+        (type === "blast"
+          ? 0.3 + 1.6 * (1 - Math.exp(-6 * t))
+          : type === "smoke"
+            ? 1 + 1.9 * t
+            : type === "fire"
+              ? 1 + Math.sin(t * 3)
+              : 1) *
         Math.min(1, (1 - t) * 4);
       const mesh =
         type === "rubble" || type === "masonry" || type === "wood"
@@ -1251,7 +1259,13 @@ export class Sim {
                     ? 0x73828a
                     : 0x364554,
       );
-      if (tint !== undefined)
+      if (type === "blast") {
+        // The outer lobes cool first, leaving a hot core inside the smoke.
+        const cooling = t + (2.3 - life) * 0.26;
+        color.setHex(cooling < 0.17 ? 0xffe996 : 0xff670a);
+        color.lerp(this.ash, T.MathUtils.smoothstep(cooling, 0.2, 0.43));
+        color.multiplyScalar(0.72 + (j % 5) * 0.14);
+      } else if (tint !== undefined)
         color.setHex(tint).multiplyScalar(0.66 + (j % 3) * 0.14);
       mesh.setColorAt(mesh.count++, color);
     });
@@ -1282,6 +1296,143 @@ export class Sim {
     this.assemblies.delete(q);
     q.mesh.visible = false;
     q.cohesion = 0;
+  }
+  private ash = new T.Color(0x393535);
+  private explosionCloud(origin: T.Vector3) {
+    const r = this.p.r;
+    this.emit(origin, "blast", 42);
+    for (const puff of this.particles.slice(-42)) {
+      puff.v.y -= 0.425;
+      const speed = this.rand();
+      puff.v.normalize().multiplyScalar(r * (7 + 10 * speed));
+      puff.v.addScaledVector(this.vel, 0.38);
+      puff.size *= r * 0.76;
+      puff.life = 2.3 - speed * 1.1;
+    }
+  }
+  private breachHull(engine: Part) {
+    const r = this.p.r;
+    const side = engine.side || 1;
+    // Keep the opening above the wing root and clear of the bulkheads.
+    // Sample the actual skin to follow tapered tails and existing dents.
+    const target = new V(side * r, 0.16 * r, engine.home.z);
+    const vertex = new V();
+    const pos = new V();
+    let best = Infinity;
+    let hull: Part | undefined;
+    for (const part of this.parts.slice(0, 5)) {
+      if (part.loose || !part.mesh.visible) continue;
+      const { min, max } = part.intact.boundingBox!;
+      const { position } = part.skin.attributes;
+      for (let i = 0; i < position.count; i++) {
+        vertex.fromBufferAttribute(position, i);
+        if (vertex.z < min.z + r || vertex.z > max.z - r) continue;
+        const distance = vertex.add(part.home).distanceToSquared(target);
+        if (distance < best) {
+          best = distance;
+          hull = part;
+          pos.copy(vertex).sub(part.home);
+        }
+      }
+    }
+    if (!hull) return;
+    this.prepareTear(hull);
+    const normal = new V(side, 0.16, 0).normalize();
+    const radius = r * 0.66;
+    const holes = tear(hull, 0, () => this.rand(), 0, {
+      pos,
+      normal,
+      radius,
+      blast: true,
+    });
+    this.punctured.add(hull);
+    // A view through the breach can cross into the adjacent cabin section.
+    for (const part of this.parts.slice(0, 5)) {
+      part.mesh.material.side = T.DoubleSide;
+      part.mesh.material.needsUpdate = true;
+    }
+    if (!mission(this.map)) {
+      this.addCabin();
+      this.cabin!.expose(hull);
+    }
+    this.fragments.scatter(
+      hull.mesh,
+      this.vel,
+      normal.clone().applyQuaternion(hull.mesh.quaternion),
+      34,
+      radius,
+      () => this.rand(),
+      1,
+      holes,
+    );
+  }
+  // Called only on the attached-to-loose transition, including mount failure.
+  private engineBlast(engine: Part) {
+    const origin = engine.mesh.position;
+    const r = this.p.r;
+    this.shatter(engine, 52, new V(engine.side, 0, 0), this.vel);
+    this.emit(origin, "fire", 76, 34);
+    this.emit(origin, "spark", 32, 48);
+    this.explosionCloud(origin);
+    this.burst = Math.max(this.burst, 0.85);
+
+    // Measure from the nacelle to the skin, not the pivot of a long wing.
+    const vertex = new V();
+    const reach = 3.4 * r;
+    for (const part of this.parts) {
+      if (part.loose || !part.mesh.visible || part.kind === "gear") continue;
+      // The fuselage shields the opposite wing root and nacelles.
+      if (engine.side * part.side < 0) continue;
+      const local = engine.home.clone().sub(part.home);
+      if (part.intact.boundingBox!.distanceToPoint(local) >= reach) continue;
+      const vertices = part.skin.attributes.position;
+      const nearest = new V();
+      let distance = reach;
+      for (let i = 0; i < vertices.count; i++) {
+        const d = vertex.fromBufferAttribute(vertices, i).distanceTo(local);
+        if (d < distance) {
+          distance = d;
+          nearest.copy(vertex);
+        }
+      }
+      const load = 0.68 * (1 - distance / reach);
+      if (load < 0.025) continue;
+      const point = nearest
+        .applyQuaternion(part.mesh.quaternion)
+        .add(part.mesh.position);
+      this.dent(part, point, point.clone().sub(origin), load, true);
+      const { position, color } = part.skin.attributes;
+      for (let i = 0; i < position.count; i++) {
+        const d = vertex.fromBufferAttribute(position, i).distanceTo(local);
+        const shade = 1 - 0.97 * clamp((reach - d) / (2 * r), 0, 1);
+        color.setXYZ(
+          i,
+          color.getX(i) * shade,
+          color.getY(i) * shade,
+          color.getZ(i) * shade,
+        );
+      }
+      color.needsUpdate = true;
+      if (["wing", "fin", "stabilizer"].includes(part.kind)) {
+        // A local skin failure transmits only part of the load to the spar.
+        part.hp -= load * 0.28;
+        if (part.hp <= 0) this.detach(part, 32, new V());
+      }
+    }
+
+    this.breachHull(engine);
+    // Both sides support the seam. Store cumulative stress on the outer
+    // section so damage at one end of the core doesn't weaken the other.
+    const joint = this.closestJoint(engine.home.z);
+    if (!joint || this.parts[0].loose) return;
+    const gap = Math.hypot(
+      Math.max(0, Math.hypot(engine.home.x, engine.home.y) - r),
+      engine.home.z - this.seam(joint),
+    );
+    const stress = 0.78 * Math.max(0, 1 - gap / (8 * r));
+    if (!stress) return;
+    joint.hp = Math.min(joint.hp, this.parts[joint.parent].hp) - stress;
+    if (joint.hp <= 0) this.splitHull(joint);
   }
   detach(
     q: Part,
@@ -1349,7 +1500,8 @@ export class Sim {
             (parent.kind === "tail" &&
               (q.kind === "fin" || q.kind === "stabilizer"))));
     const floatingHull = waterImpact && this.parts.indexOf(q) < 5;
-    if (
+    if (q.kind === "engine" && q.heat === 2) this.engineBlast(q);
+    else if (
       !burnedThrough &&
       q.mesh.visible &&
       q.kind !== "gear" &&
@@ -1633,6 +1785,7 @@ export class Sim {
         dryContact,
       );
     }
+    let debrisHeat = q.heat;
     q.hp -= freeWater ? damage * waterDamageScale(speed, power) : damage;
     if (!dryContact) q.mesh.material.color.setScalar(Math.max(0.22, q.hp));
     if (wet) {
@@ -1647,8 +1800,11 @@ export class Sim {
       (q.kind === "engine" || q.kind === "wing" || power > 42) &&
       this.fuel > 0
     ) {
-      q.heat = power > 26 ? 2 : 1;
-      if (q.heat === 2) {
+      // Newly ignited debris wasn't burning before the joint failed.
+      debrisHeat = q.heat === 2 || power > 26 ? 2 : 1;
+      const brokenEngine = q.kind === "engine" && q.hp <= 0;
+      if (!brokenEngine) q.heat = debrisHeat;
+      if (debrisHeat === 2 && !(brokenEngine && q.heat === 2)) {
         this.emit(q.mesh.position, "fire", 24, 32);
         this.burst = Math.max(this.burst, 0.48);
       }
@@ -1689,6 +1845,7 @@ export class Sim {
           return;
         }
         this.detach(q, power, normal, false, 1, undefined, freeWater);
+        q.heat = debrisHeat;
         if (point && !mission(this.map)) {
           const kick = normal
             .clone()
@@ -1883,23 +2040,24 @@ export class Sim {
     }
     if (damage >= 1) {
       if (!("bounds" in building)) this.splitRoof = building;
-      this.splitHull(q.home.z + local.z);
+      this.splitHull(this.closestJoint(q.home.z + local.z));
     }
     return true;
   }
 
-  private splitHull(z: number) {
-    // Choose the closest surviving joint. Children stay with their parent
-    // so each side has a single rigid transform and its own ground contacts.
-    const core = this.parts[0];
+  private seam(part: Part) {
+    const bounds = part.intact.boundingBox!;
+    return part.home.z + (part.home.z < 0 ? bounds.max.z : bounds.min.z);
+  }
+  private closestJoint(z: number) {
     const joints = this.parts.slice(1, 5).filter((part) => !part.loose);
-    const seam = (part: Part) => {
-      const bounds = part.intact.boundingBox!;
-      return part.home.z + (part.home.z < 0 ? bounds.max.z : bounds.min.z);
-    };
-    const outer = joints.sort(
-      (a, b) => Math.abs(seam(a) - z) - Math.abs(seam(b) - z),
+    return joints.sort(
+      (a, b) => Math.abs(this.seam(a) - z) - Math.abs(this.seam(b) - z),
     )[0];
+  }
+  private splitHull(outer: Part | undefined) {
+    // Children stay with their parent so each side has its own ground contacts.
+    const core = this.parts[0];
     if (!outer || core.loose) return;
     this.impact = this.time || dt;
     this.brake = false;
@@ -2927,6 +3085,10 @@ export class Sim {
     for (const a of this.particles) {
       a.age += dt;
       a.pos.addScaledVector(a.v, dt);
+      if (a.type === "blast") {
+        a.v.multiplyScalar(Math.exp(-3.4 * dt));
+        a.v.y += 12 * dt;
+      }
       if (
         a.type === "water" ||
         a.type === "rubble" ||
