@@ -33,8 +33,17 @@ test("distinct airlines with searchable countries and individual photo reference
   );
 });
 
+test("No livery uses a uniform finish without a pattern or airline", () => {
+  const plain = presets["No livery"];
+  assert.equal(plain.pattern, "None");
+  assert.equal(plain.airline, undefined);
+  assert.equal(plain.base, plain.primary);
+  assert.equal(plain.base, plain.accent);
+});
+
 test("legacy and unknown airline designs retain valid colors and strokes", () => {
   assert.deepEqual(Object.keys(presets), [
+    "No livery",
     "Classic",
     "Ocean",
     "Sunset",

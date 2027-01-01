@@ -343,6 +343,15 @@ function App() {
             <section className="livery-panel" aria-label="Livery editor">
               <div className="livery-heading">
                 <h2>Livery studio</h2>
+                <button
+                  aria-pressed={selectedPreset === "No livery"}
+                  className={selectedPreset === "No livery" ? "active" : ""}
+                  onClick={() =>
+                    customize({ ...presets["No livery"], airline: undefined })
+                  }
+                >
+                  No livery
+                </button>
                 <button aria-label="Close livery editor" onClick={closeEditor}>
                   Done
                 </button>
