@@ -77,7 +77,7 @@ export class Hinges {
       touching: false,
     });
   }
-  tip(owner: Part, part: Part) {
+  tip(owner: Part, part: Part, load = 24) {
     // The collision origin is offset from the root of a swept wing.
     const vertices = part.intact.attributes.position;
     const bounds = part.intact.boundingBox!;
@@ -100,8 +100,8 @@ export class Hinges {
       arm: pivot.clone().negate(),
       radius: pivot.length(),
       angle: 0,
-      rate: 3,
-      strength: 17,
+      rate: Math.min(5, load / 8),
+      strength: Math.max(5, 23 - load * 0.25),
       touching: true,
     });
   }
@@ -170,10 +170,14 @@ export class Hinges {
       }
       j.touching = depth >= -0.02;
       if (part) part.vel.copy(vel).addScaledVector(tangent, j.rate);
+      // Past the elastic range each flex cycle consumes remaining ligament.
+      if (part)
+        j.strength -=
+          Math.max(0, Math.abs(j.angle) - 0.58) * dt * (5 + Math.abs(j.rate));
       if (parent.visible && j.strength > 0) continue;
 
       if (part) {
-        part.spin.copy(axis).multiplyScalar(j.rate);
+        part.spin.copy(axis).multiplyScalar(j.rate).add(owner.spin);
       } else {
         fragments.scatter(
           mesh,
