@@ -12,6 +12,7 @@ import * as T from "three";
 import { fleet, model, V, type Plane } from "./fleet";
 import { height, world } from "./world";
 import { Fragments } from "./fragments";
+import { WreckContacts } from "./wreck-contact";
 import { Hinges } from "./hinges";
 import {
   damageZone,
@@ -136,6 +137,15 @@ export class Sim {
   assemblies = new Map<Part, Part[]>();
   carried = new Set<Part>();
   private fractureDirty = false;
+  private wreckContacts = new WreckContacts();
+  private frames = new Map<Part, T.InstancedMesh[]>();
+  private clearFrames(q: Part) {
+    for (const frame of this.frames.get(q) ?? []) {
+      frame.removeFromParent();
+      dispose(frame);
+    }
+    this.frames.delete(q);
+  }
   events = new Set<Emergency>();
   failed = new Set<Part>();
   windshearStarted = 0;
@@ -840,7 +850,7 @@ export class Sim {
     if (!hanging) chips.push(holes[0]);
     this.fragments.scatter(
       q.mesh,
-      this.vel,
+      q.loose ? q.vel : this.vel,
       normal,
       load,
       this.p.r,
@@ -1078,6 +1088,7 @@ export class Sim {
     this.drift = 0;
     this.assemblies.clear();
     this.carried.clear();
+    for (const q of this.frames.keys()) this.clearFrames(q);
     this.fractureDirty = false;
     this.fragments.clear();
     this.crashStart = 0;
@@ -1390,6 +1401,45 @@ export class Sim {
           hardDitch,
         );
   }
+  private secondaryHit(
+    q: Part,
+    point: T.Vector3,
+    normal: T.Vector3,
+    load: number,
+    terrain = false,
+    struck = q,
+  ) {
+    this.hinges.impact(q, load);
+    if (load < 6) return;
+    const dirt = terrain && (this.map === 2 || Math.abs(point.x) > 35);
+    if (this.particles.length < 600) {
+      if (dirt) this.emit(point, "dust", 4, 5, 0xae9371);
+      else this.emit(point, "spark", Math.min(8, Math.ceil(load / 3)), 12);
+      if (struck.heat && load > 12) this.emit(point, "smoke", 2, 3);
+    }
+    q.cohesion -= (load - 5) * 0.012;
+    const members = this.assemblies.get(q);
+    if (members && this.hinges.joints.length < 12) {
+      const tip = members.findLast((part) => part.kind === "wing");
+      if (tip && load > 15 * tip.cohesion) {
+        const owner = this.parts[tip.parent];
+        members.splice(members.indexOf(tip), 1);
+        if (!members.length) this.assemblies.delete(q);
+        this.carried.delete(tip);
+        this.hinges.tip(owner, tip, load);
+        this.fractureDirty = true;
+      }
+    }
+    if (load > 32 * q.cohesion) this.shatter(q, load, normal, q.vel);
+    else if (load > 9 && !this.groundTears.has(struck))
+      this.groundTear(
+        struck,
+        point,
+        normal,
+        load,
+        Math.min(struck.radius, this.p.r) * 0.52,
+      );
+  }
   private updateFractures() {
     if (!this.fractureDirty) return;
     this.fractureDirty = false;
@@ -1411,6 +1461,18 @@ export class Sim {
       if (mask === q.fractureMask && open === this.openWaterSections.has(q)) continue;
       if (q.mesh.geometry !== q.skin) q.mesh.geometry.dispose();
       q.mesh.geometry = fractureGeometry(q.skin, mask, open);
+      this.clearFrames(q);
+      if (mask) {
+        const frames: T.InstancedMesh[] = [];
+        q.frames.forEach((make, end) => {
+          if (!(mask & (1 << end))) return;
+          const frame = make();
+          frame.position.copy(q.home).negate();
+          q.mesh.add(frame);
+          frames.push(frame);
+        });
+        this.frames.set(q, frames);
+      }
       q.fractureMask = mask;
       if (open) this.openWaterSections.add(q);
       else this.openWaterSections.delete(q);
@@ -1623,7 +1685,7 @@ export class Sim {
           q.hp = 0;
           this.fractureDirty = true;
           q.cohesion = 0.72;
-          this.hinges.tip(this.parts[q.parent], q);
+          this.hinges.tip(this.parts[q.parent], q, power);
           return;
         }
         this.detach(q, power, normal, false, 1, undefined, freeWater);
@@ -2524,6 +2586,7 @@ export class Sim {
           q.vel.x = q.vel.z = 0;
           contactHeight = 0;
         }
+        let struck = q;
         let correction = contactHeight + q.radius - x.y;
         const members = this.assemblies.get(q) ?? [];
         if (this.map === 3 && contactHeight === 0) {
@@ -2563,17 +2626,18 @@ export class Sim {
                 .sub(q.home)
                 .applyQuaternion(m.quaternion)
                 .add(x);
-              correction = Math.max(
-                correction,
-                groundCorrection(
-                  this.map,
-                  member.mesh.geometry,
-                  memberPosition,
-                  m.quaternion,
-                  undefined,
-                  stride,
-                ),
+              const depth = groundCorrection(
+                this.map,
+                member.mesh.geometry,
+                memberPosition,
+                m.quaternion,
+                undefined,
+                stride,
               );
+              if (depth > correction) {
+                correction = depth;
+                struck = member;
+              }
             }
           }
         }
@@ -2603,7 +2667,18 @@ export class Sim {
           }
         }
         if (correction > 0) {
-          if (!water) this.hinges.impact(q, -q.vel.y);
+          if (!water && m.visible && !c && !this.ditched && -q.vel.y >= 6) {
+            if (struck !== q) this.poseMember(q, struck);
+            const strike = skinContact(this.map, struck.mesh).point;
+            this.secondaryHit(
+              q,
+              strike,
+              this.surfaceNormal(strike),
+              -q.vel.y,
+              true,
+              struck,
+            );
+          } else if (!water) this.hinges.impact(q, -q.vel.y);
           if (m.visible && -q.vel.y > (water ? 45 : 32) * q.cohesion)
             this.shatter(q, -q.vel.y, up, q.vel);
           if (water) {
@@ -2801,6 +2876,21 @@ export class Sim {
         this.scrapeLoads.delete(building);
     if (surfaceContact && this.parts[4].loose) this.tailOnSurface = true;
     if (waterContact) this.finishDitch();
+    if (!c && !this.ditched && this.impact) {
+      this.wreckContacts.begin();
+      for (const q of this.parts)
+        if (
+          q.loose &&
+          q.mesh.visible &&
+          !this.carried.has(q) &&
+          !this.wetParts.has(q) &&
+          !this.hinges.joints.some((j) => j.part === q)
+        )
+          this.wreckContacts.add(q);
+      this.wreckContacts.solve((q, point, normal, load) =>
+        this.secondaryHit(q, point, normal, load),
+      );
+    }
     for (const [leader, members] of this.assemblies) {
       for (const member of members) {
         this.poseMember(leader, member);

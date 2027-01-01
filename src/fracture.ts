@@ -88,3 +88,55 @@ export function fractureGeometry(skin: T.BufferGeometry, mask: number, open = fa
   geometry.boundingSphere = null;
   return geometry;
 }
+
+// Sample each loft at its actual joint. Keep the frame behind the torn lip,
+// with interrupted longerons reaching back out toward the matching section.
+export function jointFrame(rim: T.Vector3[], inward: T.Vector3, foil: boolean) {
+  const center = rim
+    .reduce((sum, p) => sum.add(p), new T.Vector3())
+    .divideScalar(rim.length);
+  const scale = inward.length();
+  const width = scale * (foil ? 0.044 : 0.067);
+  const ring = rim.map((p) =>
+    p
+      .clone()
+      .lerp(center, foil ? 0.35 : 0.23)
+      .addScaledVector(inward, 0.62),
+  );
+  const bars: [T.Vector3, T.Vector3, number, number][] = [];
+  ring.forEach((point, i) => {
+    bars.push([point, ring[(i + 1) % ring.length], width, 0x89969b]);
+    if (i % 3) return;
+    const tip = point
+      .clone()
+      .addScaledVector(inward, -0.38 - 0.25 * fractureProfile(i, 1));
+    bars.push([point, tip, width, 0xb9c3c4]);
+    bars.push([
+      tip,
+      tip.clone().addScaledVector(inward, 0.1),
+      width * 1.65,
+      0x596263,
+    ]);
+  });
+  for (const i of foil ? [4, 7, 10] : [5, 8]) {
+    bars.push([ring[i], ring[24 - i], width * 1.2, 0x718088]);
+  }
+  const frame = new T.InstancedMesh(
+    new T.BoxGeometry(),
+    new T.MeshLambertMaterial(),
+    bars.length,
+  );
+  const bar = new T.Object3D();
+  bars.forEach(([a, b, w, color], i) => {
+    bar.position.copy(a).lerp(b, 0.5);
+    bar.quaternion.setFromUnitVectors(
+      new T.Vector3(0, 0, 1),
+      b.clone().sub(a).normalize(),
+    );
+    bar.scale.set(w, w, a.distanceTo(b) + w * 0.25);
+    bar.updateMatrix();
+    frame.setMatrixAt(i, bar.matrix);
+    frame.setColorAt(i, new T.Color(color));
+  });
+  return frame;
+}

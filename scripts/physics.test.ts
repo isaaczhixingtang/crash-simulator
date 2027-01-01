@@ -2967,3 +2967,67 @@ test("Player cannon is restricted to military aircraft at the base", () => {
     fighter.dispose();
   }
 });
+
+test("major wreckage exchanges momentum only on closing contacts", async () => {
+  const { WreckContacts } = await import("../src/wreck-contact");
+  const s = fresh();
+  const contacts = new WreckContacts();
+  const [a, b] = s.parts.filter((q) => q.kind === "engine");
+  for (const [i, part] of [a, b].entries()) {
+    part.mesh.position
+      .copy(part.intact.boundingBox!.getCenter(new T.Vector3()))
+      .negate();
+    part.mesh.position.x += i * 0.4;
+    part.vel.set(i ? -12 : 12, 0, 0);
+    contacts.add(part);
+  }
+  let hits = 0;
+  contacts.solve(() => hits++);
+  assert.equal(hits, 2);
+  assert(a.vel.x < 0 && b.vel.x > 0);
+  assert(Math.abs(a.vel.x + b.vel.x) < 1e-5);
+  contacts.solve(() => hits++);
+  assert.equal(hits, 2);
+  s.dispose();
+});
+
+test("runway breakup repeats the sequence of secondary failures and clears exposed frames", () => {
+  const s = new Sim(fleet[25], 0, airport);
+  function crash() {
+    s.pos.set(0, 18, 0);
+    s.vel.set(0, -36, -78);
+    s.roll = 0.32;
+    s.pitch = -0.15;
+    s.throttle = 0.3;
+    s.fuel = 0;
+    const order: number[][] = [];
+    let secondary = false;
+    for (let tick = 0; tick < 450; tick++) {
+      const before = s.parts.map((q) => q.loose && q.mesh.visible);
+      s.step([]);
+      s.parts.forEach((q, i) => {
+        if (before[i] && !q.mesh.visible && q.kind !== "gear") secondary = true;
+        if (before[i] !== (q.loose && q.mesh.visible)) order.push([tick, i]);
+      });
+      assert(s.particles.length <= 650);
+    }
+    assert(secondary);
+    return {
+      order,
+      final: s.parts.map((q) => [
+        q.mesh.position.toArray(),
+        q.mesh.quaternion.toArray(),
+        q.cohesion,
+      ]),
+    };
+  }
+  const live = crash();
+  const frames = s.parts.flatMap((q) =>
+    q.mesh.children.filter((child) => child instanceof T.InstancedMesh),
+  );
+  assert(frames.length > 0);
+  s.reset();
+  assert(frames.every((frame) => !frame.parent));
+  assert.deepEqual(crash(), live);
+  s.dispose();
+});

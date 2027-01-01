@@ -9,7 +9,7 @@ import {
 import { markings } from "./markings";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { fractureAttributes, fractureProfile, markFracture } from "./fracture";
+import { fractureAttributes, fractureProfile, jointFrame, markFracture } from "./fracture";
 import { aircraftCollision } from "./aircraft-collision";
 import {
   aircraftMaterial,
@@ -231,6 +231,7 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
     intact: T.BufferGeometry;
     skin: T.BufferGeometry;
     fractureNeighbors: readonly number[];
+    frames: (() => T.InstancedMesh)[];
     fractureMask: number;
     cohesion: number;
     hp: number;
@@ -246,6 +247,7 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
       end: number;
     };
   }[];
+  let frames: (() => T.InstancedMesh)[] = [];
   let group = new T.Group();
   function finish(
     kind: string,
@@ -295,6 +297,7 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
       intact: mesh.geometry,
       skin: mesh.geometry,
       fractureNeighbors,
+      frames,
       fractureMask: 0,
       cohesion: 0,
       hp: 1,
@@ -304,6 +307,7 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
       heat: 0,
       rotor,
     });
+    frames = [];
     group = new T.Group();
     return parts.length - 1;
   }
@@ -464,6 +468,11 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
         markFracture(geometry, end, columns, rows, (u, v) =>
           seam(end, u * Math.PI * 2, t, v),
         );
+      if (exposed) {
+        const rim = Array.from({ length: 24 }, (_, i) => cap(i / 24, 1));
+        const inward = new V(0, 0, -direction * r * profile(t));
+        frames[end] = () => jointFrame(rim, inward, false);
+      }
       put(geometry, exposed ? 0x6d7475 : white, 0, 0, 0, "lining");
     }
 
@@ -883,6 +892,11 @@ export function model(p: Plane, livery?: Case, custom?: Livery) {
         markFracture(geometry, end, 40, rows, (u, v) =>
           seam(end, u * Math.PI * 2, f, v),
         );
+      if (exposed) {
+        const rim = Array.from({ length: 24 }, (_, i) => cap(i / 24, 1));
+        const inward = facing.clone().multiplyScalar(-Math.min(station(f)[3], spanLength * 1.34) * 0.45);
+        frames[end] = () => jointFrame(rim, inward, true);
+      }
       put(geometry, f === 1 ? color : 0x79848b, 0, 0, 0, "matte");
     }
     for (const [lo, hi, color] of panels) {
