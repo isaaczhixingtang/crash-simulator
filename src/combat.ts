@@ -1,5 +1,6 @@
 import * as T from "three";
 import { fleet, model, V } from "./fleet";
+import type { BaseDebris } from "./base-debris";
 import type { Sim } from "./sim";
 import {
   structureContact,
@@ -18,7 +19,12 @@ const strength = {
 export type Kind = keyof typeof strength;
 
 // Keep separate solids so a wing can pass through the gaps around a turret.
-export function emplacement(group: T.Group, mesh: T.Object3D, kind: Kind) {
+export function emplacement(
+  group: T.Group,
+  mesh: T.Object3D,
+  kind: Kind,
+  debris: BaseDebris,
+) {
   const bounds = new T.Box3();
   const panels = group.children.map((child) => {
     const shape = new T.Box3().setFromObject(child);
@@ -48,9 +54,15 @@ export function emplacement(group: T.Group, mesh: T.Object3D, kind: Kind) {
       load,
       point,
     }: Pick<SurfaceContact<ContactSurface>, "load" | "point">) {
+      if (this.broken) return [];
       this.hp = Math.max(0, this.hp - load);
       this.broken = this.hp === 0;
       mesh.visible = !this.broken;
+      if (this.broken) {
+        const center = bounds.getCenter(new V());
+        debris.scatter(group, center, this.velocity);
+        if (this.gun) debris.scatter(this.gun, center, this.velocity);
+      }
       return [{ position: point, color: 0x484c39 }];
     },
   };
@@ -162,13 +174,13 @@ function targetHit(
   return impact(target, 240);
 }
 
-export function combat(root: T.Group, vehicles: Vehicle[]) {
+export function combat(root: T.Group, vehicles: Vehicle[], debris: BaseDebris) {
   const patrols = Array.from({ length: 3 }, () => {
     const jet = new T.Group();
     for (const part of model(fleet[8]))
       if (part.kind !== "gear") jet.add(part.mesh);
     root.add(jet);
-    return emplacement(jet, jet, "patrol");
+    return emplacement(jet, jet, "patrol", debris);
   });
   vehicles.push(...patrols);
   const tanks = vehicles.filter((v) => v.kind === "tank");
