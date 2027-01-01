@@ -1,0 +1,55 @@
+✖ airborne tail loss diverges despite recovery input and replays after reset (148.600666ms)
+ℹ pitch rad, yaw rad, altitude m, vertical m/s {"0.5s":[-0.08,0,88.2529292637813,-5.930392130667864],"1.5s":[-0.08,0,80.18421902909999,-9.260472888875153]}
+✖ tail damage follows the detached assembly and initial bank (68.502666ms)
+✔ partial tail damage and Concorde avoid conventional tail instability (133.761292ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 1
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 749.081208
+
+✖ failing tests:
+
+test at scripts/physics.test.ts:64:1
+✖ airborne tail loss diverges despite recovery input and replays after reset (148.600666ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    assert(early[0] < -0.12 && early[1] > 0.04)
+  
+      at fly (/Users/isaac/crash-simulator/.worktrees/bro-midair-tail-instability/scripts/physics.test.ts:79:5)
+      at TestContext.<anonymous> (/Users/isaac/crash-simulator/.worktrees/bro-midair-tail-instability/scripts/physics.test.ts:83:17)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.start (node:internal/test_runner/test:1003:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:358:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at scripts/physics.test.ts:92:1
+✖ tail damage follows the detached assembly and initial bank (68.502666ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    assert(s.pitch < -0.3 && s.yaw * Math.sign(bank) > 0.15)
+  
+      at TestContext.<anonymous> (/Users/isaac/crash-simulator/.worktrees/bro-midair-tail-instability/scripts/physics.test.ts:99:5)
+      at Test.runInAsyncScope (node:async_hooks:214:14)
+      at Test.run (node:internal/test_runner/test:1106:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:788:18)
+      at Test.postRun (node:internal/test_runner/test:1235:19)
+      at Test.run (node:internal/test_runner/test:1163:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
